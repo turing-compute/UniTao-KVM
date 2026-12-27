@@ -1,0 +1,191 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:schema:vms",
+    "title": "VM data schema",
+    "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/vms. See 'create', 'patch' and 'get' for the three shapes. PATCH also has a hand-maintained field list in rest.json; this file is the authoritative structural schema.",
+    "$defs": {
+        "authType": {
+            "type": "string",
+            "enum": ["CustomerPWD", "RandomPWD", "HostKey", "CustomerKey", "NoAuth"]
+        },
+        "usbDevice": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "vendorId": {"type": "string", "pattern": "^[0-9a-f]{4}$"},
+                "productId": {"type": "string", "pattern": "^[0-9a-f]{4}$"},
+                "description": {"type": "string"}
+            },
+            "required": ["vendorId", "productId"]
+        },
+        "blockDevice": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "pattern": "^/dev/disk/by-id/.+",
+                    "description": "Stable by-id path; /dev/sdX is rejected because it is not stable across reboots"
+                },
+                "description": {"type": "string"}
+            },
+            "required": ["path"]
+        },
+        "diskFile": {
+            "type": "object",
+            "description": "Content of a disk-*.json file referenced from the vm file's 'disks' array",
+            "additionalProperties": false,
+            "properties": {
+                "imagePath": {"type": "string"},
+                "imageSource": {"type": "string", "enum": ["remote", "local"]},
+                "imageFormat": {"type": "string", "enum": ["qcow2", "img"]},
+                "downloadLink": {"type": "string", "format": "uri", "description": "Only when imageSource=remote"},
+                "sizeInGB": {"type": "integer", "minimum": 1},
+                "baseImagePath": {"type": "string", "description": "Backing image, when the disk is an overlay"},
+                "baseImageFormat": {"type": "string", "enum": ["qcow2", "img"]}
+            },
+            "required": ["imagePath", "imageSource", "imageFormat"]
+        },
+        "networkFile": {
+            "type": "object",
+            "description": "Content of a net-*.json file referenced from the vm file's 'networks' array",
+            "additionalProperties": false,
+            "properties": {
+                "ifaceType": {"type": "string", "enum": ["bridge", "macvtap"]},
+                "bridgeName": {"type": "string", "description": "ifaceType=bridge only; references a managed bridge entity"},
+                "bridgeType": {"type": "string", "enum": ["linuxBridge", "ovsBridge"], "description": "ifaceType=bridge only"},
+                "tapSource": {"type": "string", "description": "ifaceType=macvtap only; host interface to attach to"},
+                "tapMode": {"type": "string", "enum": ["bridge", "private", "vepa", "passthru"], "description": "ifaceType=macvtap only"},
+                "macAddress": {"type": "string", "pattern": "^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$"},
+                "useDHCP4": {"type": "boolean", "description": "Cloud-init only"},
+                "ip4": {"type": "string", "format": "cidr", "description": "Static IPv4 with prefix length; cloud-init only, requires useDHCP4=false"},
+                "gateway4": {"type": "string", "format": "ipv4", "description": "Cloud-init only"},
+                "routeMetric": {"type": "integer", "description": "Cloud-init only, optional, requires gateway4"}
+            },
+            "required": ["ifaceType", "macAddress"]
+        },
+        "vmFile": {
+            "type": "object",
+            "description": "Content of the main vm-<name>.json file. The REST layer always writes 'id', but it is not required: the real entity identity is the JSON filename (Util.file_data_name()), and hand-authored VM files may omit it.",
+            "additionalProperties": true,
+            "properties": {
+                "id": {"type": "string", "description": "Entity name; matches the JSON filename"},
+                "description": {"type": "array", "items": {"type": "string"}},
+                "vmPath": {"type": "string", "description": "Absolute directory holding this VM's data; {vmPath} placeholders elsewhere resolve to this"},
+                "smp": {"type": "integer", "minimum": 1, "description": "vCPU count; REST field name is 'cpu'"},
+                "ramInGB": {"type": "integer", "minimum": 1},
+                "disks": {"type": "array", "items": {"type": "string"}, "description": "Paths (may use {vmPath}) to diskFile JSONs"},
+                "networks": {"type": "array", "items": {"type": "string"}, "description": "Paths (may use {vmPath}) to networkFile JSONs; REST currently supports exactly one"},
+                "osType": {"type": "string", "const": "linux"},
+                "osVariant": {"type": "string"},
+                "vmState": {"type": "string", "enum": ["running", "stopped", "notExists"]},
+                "useCloudInit": {"type": "boolean"},
+                "ciIsoPath": {"type": "string", "description": "Generated cloud-init ISO path; present only when useCloudInit=true"},
+                "vmHostName": {"type": "string", "description": "Cloud-init only"},
+                "hostCPU": {"type": "boolean", "description": "Adds --cpu host; not settable via REST create, only by editing the VM JSON directly"},
+                "authType": {"$ref": "#/$defs/authType"},
+                "customerPWD": {"type": "string", "description": "Present only when authType=CustomerPWD"},
+                "customerKeys": {"type": "array", "items": {"type": "string"}, "description": "Present only when authType=CustomerKey"},
+                "installIso": {"type": "string", "description": "References a managed kvm_iso entity; mounted as install cdrom"},
+                "installIsoPath": {"type": "string", "description": "Resolved from installIso"},
+                "usbDevices": {"type": "array", "items": {"$ref": "#/$defs/usbDevice"}},
+                "blockDevices": {"type": "array", "items": {"$ref": "#/$defs/blockDevice"}}
+            },
+            "required": ["vmPath", "smp", "ramInGB", "disks", "networks", "osType", "osVariant", "vmState", "useCloudInit"]
+        },
+        "createRequest": {
+            "type": "object",
+            "description": "POST /api/v1/vms request body",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string", "minLength": 1, "description": "Becomes the VM JSON filename / entity name"},
+                "cpu": {"type": "integer", "minimum": 1},
+                "ramInGB": {"type": "integer", "minimum": 1},
+                "vmHostName": {"type": "string", "minLength": 1, "description": "Required when useCloudInit is true"},
+                "osImage": {"type": "string", "minLength": 1, "description": "References a managed kvm_image entity; required unless installIso is given"},
+                "osVariant": {"type": "string", "minLength": 1},
+                "bridge": {"type": "string", "minLength": 1, "description": "References a managed bridge entity; falls back to config.defaultBridge when omitted"},
+                "installIso": {"type": "string", "minLength": 1, "description": "References a managed kvm_iso entity, mounted as the install cdrom; incompatible with useCloudInit=true"},
+                "useCloudInit": {"type": "boolean", "description": "Defaults to false when installIso is given, true otherwise"},
+                "ipv4": {"type": "string", "format": "cidr", "description": "Cloud-init only"},
+                "gateway4": {"type": "string", "format": "ipv4", "description": "Cloud-init only"},
+                "diskSizeGB": {"type": "integer", "minimum": 1, "description": "Defaults to osImage's sizeInGB; rejected if smaller than it"},
+                "authType": {"$ref": "#/$defs/authType", "description": "Cloud-init only"},
+                "customerPWD": {"type": "string", "minLength": 1, "description": "Required when authType=CustomerPWD"},
+                "customerKeys": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "description": "Required when authType=CustomerKey"},
+                "shareInventoryData": {"type": "boolean", "default": false, "description": "Cloud-init only"},
+                "prepareDomainImage": {"type": "boolean", "default": false, "description": "Cloud-init only"}
+            },
+            "required": ["id", "cpu", "ramInGB", "osVariant"],
+            "allOf": [
+                {
+                    "if": {"not": {"required": ["installIso"]}},
+                    "then": {"required": ["osImage"]}
+                },
+                {
+                    "if": {"required": ["installIso"]},
+                    "then": {"properties": {"useCloudInit": {"const": false}}}
+                }
+            ]
+        },
+        "unmanagedVmResponse": {
+            "type": "object",
+            "description": "GET /api/v1/vms/<name> response when the VM has no managed JSON (virsh-only domain)",
+            "additionalProperties": false,
+            "properties": {
+                "name": {"type": "string"},
+                "virshState": {"type": "string"},
+                "managed": {"const": false}
+            },
+            "required": ["name", "virshState", "managed"]
+        },
+        "managedVmResponse": {
+            "type": "object",
+            "description": "GET /api/v1/vms/<name> response for a managed VM: every *.json file in the VM's data directory is merged in by filename",
+            "additionalProperties": false,
+            "properties": {
+                "name": {"type": "string"},
+                "virshState": {"type": "string"},
+                "inventory": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "data": {"type": "object"},
+                            "timestamp": {"type": "string", "format": "date-time"}
+                        },
+                        "required": ["data", "timestamp"]
+                    }
+                },
+                "request.json": {
+                    "$ref": "#/$defs/createRequest",
+                    "description": "The original POST /api/v1/vms body, kept for traceability"
+                }
+            },
+            "patternProperties": {
+                "^vm-.*\\.json$": {"$ref": "#/$defs/vmFile"},
+                "^disk-.*\\.json$": {"$ref": "#/$defs/diskFile"},
+                "^net-.*\\.json$": {"$ref": "#/$defs/networkFile"}
+            },
+            "required": ["name", "virshState"]
+        }
+    },
+    "create": {"$ref": "#/$defs/createRequest"},
+    "patch": {
+        "type": "object",
+        "description": "PATCH /api/v1/vms/<name> request body; see rest.json patch.allowedFields for the live, authoritative list",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+            "cpu": {"type": "integer", "minimum": 1},
+            "ramInGB": {"type": "integer", "minimum": 1},
+            "bridge": {"type": "string", "minLength": 1, "description": "References a managed bridge entity"}
+        }
+    },
+    "get": {
+        "oneOf": [
+            {"$ref": "#/$defs/managedVmResponse"},
+            {"$ref": "#/$defs/unmanagedVmResponse"}
+        ]
+    }
+}

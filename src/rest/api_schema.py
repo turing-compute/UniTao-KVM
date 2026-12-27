@@ -2,7 +2,7 @@
 
 from extlib.flask import Blueprint, jsonify
 
-from rest.schema_loader import load_rest_schemas
+from rest.schema_loader import load_rest_schemas, load_data_schemas
 
 schema_bp = Blueprint("schema", __name__)
 
@@ -81,7 +81,8 @@ _API_SCHEMA = {
         },
         "schema": {
             "endpoints": {
-                "GET /api/v1/schema": "Aggregate all resource rest.json schemas",
+                "GET /api/v1/schema": "Aggregate all resource rest.json schemas (endpoint docs; vms also has a patch field schema)",
+                "GET /api/v1/schema/data": "Aggregate all resource data.schema.json files — standard JSON Schema (draft 2020-12) for each resource's request/response data shapes (keys: create, patch, get, list, ... depending on the resource). Read fresh from disk on every call.",
             },
         },
     },
@@ -122,3 +123,14 @@ def schema_index():
 def schema_all():
     """Return every resource schema (src/data/schema/*/rest.json)."""
     return jsonify({"success": True, "data": load_rest_schemas()})
+
+
+@schema_bp.route("/schema/data")
+def schema_data_all():
+    """Return every resource's data schema (src/data/schema/*/data.schema.json).
+
+    Each value is a standard JSON Schema (draft 2020-12) document: load it, pick
+    the relevant top-level key (e.g. data.vms.get, data.vms.create) and feed that
+    sub-schema to any JSON Schema validator/generator.
+    """
+    return jsonify({"success": True, "data": load_data_schemas()})

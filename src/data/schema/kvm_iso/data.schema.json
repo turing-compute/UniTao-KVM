@@ -1,0 +1,66 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:schema:kvm_iso",
+    "title": "ISO data schema",
+    "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/kvm_iso. Read-only install media; never used as a disk or backing file.",
+    "$defs": {
+        "downloadRequest": {
+            "type": "object",
+            "description": "POST /api/v1/kvm_iso/<name> request body (download from a URL)",
+            "additionalProperties": false,
+            "properties": {
+                "downloadLink": {"type": "string", "format": "uri", "pattern": "^https?://"},
+                "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$", "description": "Optional; verified after download"}
+            },
+            "required": ["downloadLink"]
+        },
+        "uploadQuery": {
+            "type": "object",
+            "description": "PUT /api/v1/kvm_iso/<name> query string; body is the raw ISO bytes (Content-Type: application/octet-stream, Content-Length required)",
+            "additionalProperties": false,
+            "properties": {
+                "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"}
+            }
+        },
+        "isoEntity": {
+            "type": "object",
+            "description": "GET /api/v1/kvm_iso/<name> response data",
+            "additionalProperties": true,
+            "properties": {
+                "id": {"type": "string"},
+                "managed": {"type": "boolean"},
+                "file": {"type": ["string", "null"]},
+                "isoPath": {"type": "string"},
+                "isoSource": {"type": "string", "enum": ["remote", "upload"]},
+                "downloadLink": {"type": "string", "format": "uri", "description": "isoSource=remote only"},
+                "sha256": {"type": "string", "pattern": "^[0-9a-fA-F]{64}$"},
+                "downloadState": {"type": "string", "enum": ["ready", "in-progress", "failed"], "description": "Managed entries only"},
+                "sizeInBytes": {"type": ["integer", "null"]}
+            },
+            "required": ["id", "managed"]
+        },
+        "listEntry": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "name": {"type": "string"},
+                "managed": {"type": "boolean"},
+                "file": {"type": ["string", "null"]},
+                "isoSource": {"type": "string", "enum": ["remote", "upload"], "description": "managed entries only"},
+                "downloadState": {"type": "string", "enum": ["ready", "in-progress", "failed"], "description": "managed entries only"}
+            },
+            "required": ["name", "managed"]
+        }
+    },
+    "create": {"$ref": "#/$defs/downloadRequest"},
+    "upload": {"$ref": "#/$defs/uploadQuery"},
+    "get": {"$ref": "#/$defs/isoEntity"},
+    "list": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "kvm_iso": {"type": "array", "items": {"$ref": "#/$defs/listEntry"}}
+        },
+        "required": ["kvm_iso"]
+    }
+}

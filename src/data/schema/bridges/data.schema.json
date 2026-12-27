@@ -1,0 +1,42 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:schema:bridges",
+    "title": "Bridge data schema",
+    "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/bridges.",
+    "$defs": {
+        "createRequest": {
+            "type": "object",
+            "description": "POST /api/v1/bridges request body",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string", "minLength": 1, "description": "Becomes the bridge JSON filename / entity name; also the Linux interface name"},
+                "bridgeType": {"type": "string", "enum": ["linuxBridge", "ovsBridge"]},
+                "interfaces": {"type": "array", "items": {"type": "string"}, "default": []},
+                "macAddress": {"type": "string", "pattern": "^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$"}
+            },
+            "required": ["id", "bridgeType"]
+        },
+        "bridgeEntity": {
+            "type": "object",
+            "description": "GET /api/v1/bridges/<name> response data; interfaces/macAddress reflect live system state",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string"},
+                "bridgeType": {"type": "string", "enum": ["linuxBridge", "ovsBridge"]},
+                "interfaces": {"type": "array", "items": {"type": "string"}},
+                "macAddress": {"type": "string", "pattern": "^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$"}
+            },
+            "required": ["id", "bridgeType", "interfaces"]
+        }
+    },
+    "create": {"$ref": "#/$defs/createRequest"},
+    "get": {"$ref": "#/$defs/bridgeEntity"},
+    "list": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "bridges": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["bridges"]
+    }
+}

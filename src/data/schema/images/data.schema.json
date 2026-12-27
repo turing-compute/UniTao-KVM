@@ -1,0 +1,79 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:schema:images",
+    "title": "Image data schema",
+    "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/images.",
+    "$defs": {
+        "createRequest": {
+            "type": "object",
+            "description": "POST /api/v1/images/<name> request body. <name> in the URL becomes the entity id.",
+            "additionalProperties": true,
+            "properties": {
+                "imageSource": {"type": "string", "enum": ["remote", "local"]},
+                "imageFormat": {"type": "string", "enum": ["qcow2", "img"], "default": "qcow2"},
+                "imagePath": {"type": "string", "description": "Auto-generated from <name>+imageFormat under the image file directory when omitted"},
+                "downloadLink": {"type": "string", "format": "uri", "description": "Required when imageSource=remote"},
+                "sizeInGB": {"type": "integer", "minimum": 1, "description": "Required when imageSource=local and baseImagePath is not given (blank image)"},
+                "baseImagePath": {"type": "string", "description": "imageSource=local only; path (relative to the image data dir) of an existing image to overlay"},
+                "baseImageFormat": {"type": "string", "enum": ["qcow2", "img"], "description": "Required when baseImagePath is given"}
+            },
+            "required": ["imageSource"],
+            "allOf": [
+                {
+                    "if": {"properties": {"imageSource": {"const": "remote"}}, "required": ["imageSource"]},
+                    "then": {"required": ["downloadLink"]}
+                }
+            ]
+        },
+        "downloadState": {
+            "oneOf": [
+                {"type": "string", "enum": ["ready", "in-progress", "failed"]},
+                {
+                    "type": "object",
+                    "description": "In-progress remote download, with resumable transfer state",
+                    "properties": {
+                        "tempFilePath": {"type": "string"},
+                        "bytesDownloaded": {"type": "integer"},
+                        "totalBytes": {"type": ["integer", "null"]}
+                    }
+                }
+            ]
+        },
+        "imageEntity": {
+            "type": "object",
+            "description": "GET /api/v1/images/<name> response data; superset of createRequest plus computed fields",
+            "additionalProperties": true,
+            "properties": {
+                "imageSource": {"type": "string", "enum": ["remote", "local"]},
+                "imageFormat": {"type": "string", "enum": ["qcow2", "img"]},
+                "imagePath": {"type": "string"},
+                "downloadLink": {"type": "string", "format": "uri"},
+                "sizeInGB": {"type": "integer"},
+                "baseImagePath": {"type": "string"},
+                "baseImageFormat": {"type": "string", "enum": ["qcow2", "img"]},
+                "downloadState": {"$ref": "#/$defs/downloadState"}
+            }
+        },
+        "listEntry": {
+            "type": "object",
+            "description": "One entry in GET /api/v1/images data.images",
+            "additionalProperties": false,
+            "properties": {
+                "name": {"type": "string"},
+                "managed": {"type": "boolean", "description": "false when the file exists but has no JSON definition"},
+                "file": {"type": ["string", "null"], "description": "Disk filename on disk, when present"}
+            },
+            "required": ["name", "managed"]
+        }
+    },
+    "create": {"$ref": "#/$defs/createRequest"},
+    "get": {"$ref": "#/$defs/imageEntity"},
+    "list": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "images": {"type": "array", "items": {"$ref": "#/$defs/listEntry"}}
+        },
+        "required": ["images"]
+    }
+}

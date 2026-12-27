@@ -1,0 +1,131 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:schema:devices",
+    "title": "Host device data schema",
+    "description": "Standard JSON Schema fragments for the read-only data returned by /api/v1/devices. No create/update — devices are discovered from the host, not managed as entities.",
+    "$defs": {
+        "partition": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "name": {"type": "string"},
+                "type": {"type": "string"},
+                "fsType": {"type": ["string", "null"]},
+                "sizeBytes": {"type": ["integer", "null"]},
+                "mountpoints": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["name"]
+        },
+        "usbSummary": {
+            "type": "object",
+            "description": "GET /api/v1/devices list view (default, type=usb)",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string", "description": "sysfs device name, e.g. '2-1'"},
+                "vendorId": {"type": "string", "pattern": "^[0-9a-f]{4}$"},
+                "productId": {"type": "string", "pattern": "^[0-9a-f]{4}$"},
+                "manufacturer": {"type": ["string", "null"]},
+                "product": {"type": ["string", "null"]},
+                "blockDevices": {"type": "array", "items": {"type": "string"}, "description": "Block device ids this USB device carries, if it is a USB disk"},
+                "attachable": {"type": "boolean"},
+                "reason": {"type": "string", "description": "Present only when attachable=false"},
+                "configuredOn": {"type": "array", "items": {"type": "string"}, "description": "VM names whose usbDevices/blockDevices JSON claims this device"}
+            },
+            "required": ["id", "vendorId", "productId", "attachable"]
+        },
+        "usbDetail": {
+            "type": "object",
+            "description": "GET /api/v1/devices/<id>, or a list entry with ?detail=true",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string", "description": "sysfs device name, e.g. '2-1'"},
+                "vendorId": {"type": "string", "pattern": "^[0-9a-f]{4}$"},
+                "productId": {"type": "string", "pattern": "^[0-9a-f]{4}$"},
+                "manufacturer": {"type": ["string", "null"]},
+                "product": {"type": ["string", "null"]},
+                "blockDevices": {"type": "array", "items": {"type": "string"}, "description": "Block device ids this USB device carries, if it is a USB disk"},
+                "attachable": {"type": "boolean"},
+                "reason": {"type": "string", "description": "Present only when attachable=false"},
+                "configuredOn": {"type": "array", "items": {"type": "string"}, "description": "VM names whose usbDevices/blockDevices JSON claims this device"},
+                "bus": {"type": ["integer", "null"]},
+                "device": {"type": ["integer", "null"]},
+                "serial": {"type": ["string", "null"]},
+                "speedMbps": {"type": ["number", "null"]},
+                "classes": {"type": "array", "items": {"type": "string"}},
+                "type": {"const": "usb", "description": "Only on GET /api/v1/devices/<id>"},
+                "disks": {"type": "array", "items": {"$ref": "#/$defs/blockDetail"}, "description": "Only on GET /api/v1/devices/<id>: the full entries for blockDevices"},
+                "errors": {"$ref": "#/$defs/errors"}
+            },
+            "required": ["id", "vendorId", "productId", "attachable"]
+        },
+        "blockSummary": {
+            "type": "object",
+            "description": "GET /api/v1/devices list view (default, type=block)",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string", "description": "kernel device name, e.g. 'sdb'"},
+                "sizeBytes": {"type": ["integer", "null"]},
+                "model": {"type": ["string", "null"]},
+                "transport": {"type": ["string", "null"]},
+                "usbDevice": {"type": ["string", "null"], "description": "USB device id, when this disk is on USB"},
+                "attachable": {"type": "boolean"},
+                "reason": {"type": "string", "description": "Present only when attachable=false"},
+                "configuredOn": {"type": "array", "items": {"type": "string"}}
+            },
+            "required": ["id", "attachable"]
+        },
+        "blockDetail": {
+            "type": "object",
+            "description": "GET /api/v1/devices/<id>, or a list entry with ?detail=true",
+            "additionalProperties": false,
+            "properties": {
+                "id": {"type": "string", "description": "kernel device name, e.g. 'sdb'"},
+                "sizeBytes": {"type": ["integer", "null"]},
+                "model": {"type": ["string", "null"]},
+                "transport": {"type": ["string", "null"]},
+                "usbDevice": {"type": ["string", "null"], "description": "USB device id, when this disk is on USB"},
+                "attachable": {"type": "boolean"},
+                "reason": {"type": "string", "description": "Present only when attachable=false"},
+                "configuredOn": {"type": "array", "items": {"type": "string"}},
+                "path": {"type": "string", "description": "e.g. /dev/sdb"},
+                "byIdPath": {"type": ["string", "null"], "description": "Stable /dev/disk/by-id/... path, required for blockDevices passthrough"},
+                "serial": {"type": ["string", "null"]},
+                "removable": {"type": ["boolean", "null"]},
+                "partitions": {"type": "array", "items": {"$ref": "#/$defs/partition"}},
+                "mountpoints": {"type": "array", "items": {"type": "string"}},
+                "hostUse": {"type": "array", "items": {"type": "string"}},
+                "type": {"const": "block", "description": "Only on GET /api/v1/devices/<id>"},
+                "usb": {"anyOf": [{"$ref": "#/$defs/usbDetail"}, {"type": "null"}], "description": "Only on GET /api/v1/devices/<id>: the full USB entry, when usbDevice is set"},
+                "errors": {"$ref": "#/$defs/errors"}
+            },
+            "required": ["id", "attachable"]
+        },
+        "errors": {
+            "type": "object",
+            "description": "Discovery failures; absent key means no error of that kind",
+            "additionalProperties": false,
+            "properties": {
+                "block": {"type": "string", "description": "lsblk failed; block list is empty/unreliable"},
+                "attached": {"type": "string", "description": "virsh query failed; attachable state is unknown"},
+                "claims": {"type": "string", "description": "a managed VM JSON could not be read; its device claims are unknown"}
+            }
+        }
+    },
+    "list": {
+        "type": "object",
+        "description": "GET /api/v1/devices. Entries are usbSummary/blockSummary by default, usbDetail/blockDetail with ?detail=true",
+        "additionalProperties": false,
+        "properties": {
+            "usb": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/usbSummary"}, {"$ref": "#/$defs/usbDetail"}]}},
+            "block": {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/blockSummary"}, {"$ref": "#/$defs/blockDetail"}]}},
+            "errors": {"$ref": "#/$defs/errors"}
+        }
+    },
+    "get": {
+        "description": "GET /api/v1/devices/<id>",
+        "anyOf": [
+            {"$ref": "#/$defs/usbDetail"},
+            {"$ref": "#/$defs/blockDetail"}
+        ]
+    }
+}

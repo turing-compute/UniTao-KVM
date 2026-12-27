@@ -37,6 +37,31 @@ def load_rest_schemas() -> dict:
     return result
 
 
+def load_data_schemas() -> dict:
+    """Return {resource_name: data.schema.json content} for every resource directory.
+
+    data.schema.json holds standard JSON Schema (draft 2020-12) fragments for the
+    data accepted/returned by that resource's REST endpoints (keys like "create",
+    "patch", "get", "list" under $defs). Read fresh on every call, same as
+    load_rest_schemas(), so it always reflects what is on disk.
+    """
+    result = {}
+    if not os.path.isdir(SCHEMA_ROOT):
+        logger.warning("Schema root not found: %s", SCHEMA_ROOT)
+        return result
+
+    for entry in sorted(os.listdir(SCHEMA_ROOT)):
+        resource_dir = os.path.join(SCHEMA_ROOT, entry)
+        data_schema_path = os.path.join(resource_dir, "data.schema.json")
+        if not os.path.isdir(resource_dir) or not os.path.isfile(data_schema_path):
+            continue
+        try:
+            result[entry] = _read_json(data_schema_path)
+        except (OSError, json.JSONDecodeError) as e:
+            logger.warning("Skip invalid data schema [%s]: %s", data_schema_path, e)
+    return result
+
+
 def load_vm_schemas() -> tuple[dict, dict, dict]:
     """Return (rest, rest_map, data_map) for the vms resource."""
     vm_dir = os.path.join(SCHEMA_ROOT, "vms")
