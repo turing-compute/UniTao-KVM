@@ -1,0 +1,15 @@
+{
+    "resource": "schema",
+    "basePath": "/api/v1/schema",
+    "version": 1,
+    "endpoints": {
+        "GET    /api/v1/schema": {
+            "version": 1,
+            "description": "Aggregate all resource rest.json schemas (endpoint docs; vms also has a patch field schema)"
+        },
+        "GET    /api/v1/schema/data": {
+            "version": 1,
+            "description": "Aggregate all resource data.schema.json files — standard JSON Schema (draft 2020-12) for each resource's request/response data shapes (keys: create, patch, get, list, ... depending on the resource). Read fresh from disk on every call."
+        }
+    }
+}

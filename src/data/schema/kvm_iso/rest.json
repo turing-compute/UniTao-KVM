@@ -1,0 +1,27 @@
+{
+    "resource": "kvm_iso",
+    "basePath": "/api/v1/kvm_iso",
+    "version": 1,
+    "endpoints": {
+        "GET    /api/v1/kvm_iso": {
+            "version": 1,
+            "description": "List ISOs (managed + unmanaged .iso files in isoFileDir)"
+        },
+        "GET    /api/v1/kvm_iso/<name>": {
+            "version": 1,
+            "description": "Get ISO details (isoSource, downloadState, sizeInBytes, sha256)"
+        },
+        "POST   /api/v1/kvm_iso/<name>": {
+            "version": 1,
+            "description": "Download ISO from URL (async). Body: downloadLink*, sha256 (optional, verified after download)"
+        },
+        "PUT    /api/v1/kvm_iso/<name>": {
+            "version": 1,
+            "description": "Upload ISO as raw body (Content-Type: application/octet-stream, Content-Length required). Query: sha256 (optional, verified)"
+        },
+        "DELETE /api/v1/kvm_iso/<name>": {
+            "version": 1,
+            "description": "Delete ISO definition and file (409 while transferring or while a VM still references it via installIso)"
+        }
+    }
+}

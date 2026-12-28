@@ -1,0 +1,23 @@
+{
+    "resource": "images",
+    "basePath": "/api/v1/images",
+    "version": 1,
+    "endpoints": {
+        "GET    /api/v1/images": {
+            "version": 1,
+            "description": "List all images"
+        },
+        "POST   /api/v1/images/<name>": {
+            "version": 1,
+            "description": "Create/download image (async)"
+        },
+        "GET    /api/v1/images/<name>": {
+            "version": 1,
+            "description": "Get image details (downloadState)"
+        },
+        "DELETE /api/v1/images/<name>": {
+            "version": 1,
+            "description": "Delete image and disk file"
+        }
+    }
+}

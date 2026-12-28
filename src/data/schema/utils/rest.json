@@ -1,0 +1,15 @@
+{
+    "resource": "utils",
+    "basePath": "/api/v1/utils",
+    "version": 1,
+    "endpoints": {
+        "GET    /api/v1/utils/health": {
+            "version": 1,
+            "description": "Health check"
+        },
+        "GET    /api/v1/utils/mac": {
+            "version": 1,
+            "description": "Generate random MAC address"
+        }
+    }
+}

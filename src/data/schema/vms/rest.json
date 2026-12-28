@@ -1,23 +1,92 @@
 {
     "resource": "vms",
     "basePath": "/api/v1/vms",
-    "version": 1,
+    "version": 2,
     "endpoints": {
-        "GET    /api/v1/vms": "List all VMs (managed + virsh-only)",
-        "POST   /api/v1/vms": "Create a VM",
-        "GET    /api/v1/vms/<name>": "Get VM details",
-        "PATCH  /api/v1/vms/<name>": "Partially update a stopped VM (fields: cpu, ramInGB, bridge)",
-        "DELETE /api/v1/vms/<name>": "Delete VM",
-        "POST   /api/v1/vms/<name>/start": "Start VM",
-        "POST   /api/v1/vms/<name>/stop": "Stop VM",
-        "POST   /api/v1/vms/<name>/eject-iso": "Detach the install ISO from a stopped VM",
-        "POST   /api/v1/vms/<name>/commit": "Commit disk changes to backing image",
-        "GET    /api/v1/vms/<name>/console": "Web VNC console page (noVNC)",
-        "POST   /api/v1/vms/<name>/console": "Start a one-shot websockify for the console page",
-        "GET    /api/v1/vms/<name>/inventory": "List inventory files",
-        "GET    /api/v1/vms/<name>/inventory/<file>": "Get inventory file",
-        "POST   /api/v1/vms/<name>/inventory": "Upload inventory file",
-        "PATCH  /api/v1/vms/<name>/inventory/<file>": "Deep-merge inventory file"
+        "GET    /api/v1/vms": {
+            "version": 1,
+            "description": "List all VMs (managed + virsh-only)"
+        },
+        "POST   /api/v1/vms": {
+            "version": 1,
+            "description": "Create or update a VM. Body: id*, cpu*, ramInGB*, vmHostName* (only when useCloudInit=true), osImage* (unless installIso), osVariant*, bridge*; optional: installIso (kvm_iso name mounted as installer cdrom; without osImage the system disk is a standalone blank disk and diskSizeGB is required, with osImage the disk is an overlay of that image so the install can be committed back; useCloudInit defaults to false and true is rejected), useCloudInit (default true), ipv4, gateway4, diskSizeGB (defaults to the osImage sizeInGB; smaller than it is rejected), authType, customerPWD, customerKeys, shareInventoryData, prepareDomainImage. With useCloudInit=false, vmHostName/ipv4/gateway4/authType/customerPWD/customerKeys/shareInventoryData/prepareDomainImage are rejected"
+        },
+        "GET    /api/v1/vms/<name>": {
+            "version": 1,
+            "description": "Get VM details (virsh state, disk/net JSONs, inventory with timestamps). Unmanaged VMs return minimal info."
+        },
+        "PATCH  /api/v1/vms/<name>": {
+            "version": 1,
+            "description": "Partially update a stopped VM. Allowed fields: cpu, ramInGB, bridge. See the 'patch' section below for the full schema."
+        },
+        "DELETE /api/v1/vms/<name>": {
+            "version": 1,
+            "description": "Delete VM (managed: destroy+remove dir; unmanaged: virsh destroy+undefine)"
+        },
+        "POST   /api/v1/vms/<name>/start": {
+            "version": 1,
+            "description": "Start VM (set vmState=running). data.warnings lists passthrough devices skipped by the start-time check and ignored malformed usbDevices/blockDevices entries"
+        },
+        "POST   /api/v1/vms/<name>/stop": {
+            "version": 1,
+            "description": "Stop VM (set vmState=stopped)"
+        },
+        "POST   /api/v1/vms/<name>/eject-iso": {
+            "version": 1,
+            "description": "Detach the install ISO (removes installIso from the VM JSON). VM must be stopped. Idempotent."
+        },
+        "POST   /api/v1/vms/<name>/commit": {
+            "version": 1,
+            "description": "Commit qcow2 disk changes to backing image. Body: disk (int|string, optional). VM must be stopped+destroyed."
+        },
+        "GET    /api/v1/vms/<name>/console": {
+            "version": 1,
+            "description": "Web VNC console page (noVNC). Open in a browser; the VM must be running."
+        },
+        "POST   /api/v1/vms/<name>/console": {
+            "version": 1,
+            "description": "Start a one-shot websockify for a console page. Returns port (websockify, in consolePortMin-consolePortMax) and vncPort. The process proxies one WebSocket connection and exits when it closes, or after connectTimeoutSec if nobody connects. VM stop/delete closes it."
+        },
+        "GET    /api/v1/vms/<name>/usb": {
+            "version": 1,
+            "description": "List the VM's USB passthrough devices (usbDevices) with host presence and live attachment"
+        },
+        "POST   /api/v1/vms/<name>/usb": {
+            "version": 1,
+            "description": "Pass a host USB device through, from the next start. Body: device (id from GET /api/v1/devices?type=usb) or vendorId+productId (hex), description (optional). VM must be stopped (no hot-plug)"
+        },
+        "DELETE /api/v1/vms/<name>/usb/<vendorId>:<productId>": {
+            "version": 1,
+            "description": "Remove a USB passthrough device. VM must be stopped"
+        },
+        "GET    /api/v1/vms/<name>/block": {
+            "version": 1,
+            "description": "List the VM's whole-disk passthrough devices (blockDevices) with host presence and live attachment"
+        },
+        "POST   /api/v1/vms/<name>/block": {
+            "version": 1,
+            "description": "Pass a whole host disk through (guest sees /dev/vdX), from the next start. Body: device (id from GET /api/v1/devices?type=block) or path (/dev/disk/by-id/<name>), description (optional). VM must be stopped (no hot-plug)"
+        },
+        "DELETE /api/v1/vms/<name>/block/<by-id name>": {
+            "version": 1,
+            "description": "Remove a passthrough disk. VM must be stopped"
+        },
+        "GET    /api/v1/vms/<name>/inventory": {
+            "version": 1,
+            "description": "List inventory file names"
+        },
+        "GET    /api/v1/vms/<name>/inventory/<file>": {
+            "version": 1,
+            "description": "Get inventory file with content and timestamp"
+        },
+        "POST   /api/v1/vms/<name>/inventory": {
+            "version": 1,
+            "description": "Post to inventory. Body.name → {name}.json (overwrite); no name → {timestamp}.json"
+        },
+        "PATCH  /api/v1/vms/<name>/inventory/<file>": {
+            "version": 1,
+            "description": "Patch an inventory file (JSON deep-merge). Only updates specified fields."
+        }
     },
     "patch": {
         "description": "Partial update of a managed, non-running VM. Only top-level scalar fields that also appear in the POST /api/v1/vms request schema are accepted.",

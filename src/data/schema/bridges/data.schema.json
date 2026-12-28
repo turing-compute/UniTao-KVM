@@ -2,6 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "urn:unitao:schema:bridges",
     "title": "Bridge data schema",
+    "version": 1,
     "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/bridges.",
     "$defs": {
         "createRequest": {
