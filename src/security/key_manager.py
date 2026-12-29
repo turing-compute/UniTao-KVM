@@ -153,3 +153,14 @@ class KeyManager:
             )
             .decode("ascii")
         )
+
+    def get_public_key_fingerprint(self) -> str:
+        """SHA256 fingerprint of the host public key, formatted like `ssh-keygen -lf`."""
+        self._ensure_loaded()
+
+        openssh_line = self.get_public_key_openssh()
+        key_b64 = openssh_line.split()[1]
+        digest = hashes.Hash(hashes.SHA256(), backend=default_backend())
+        digest.update(base64.b64decode(key_b64))
+        fingerprint_b64 = base64.b64encode(digest.finalize()).decode("ascii").rstrip("=")
+        return f"SHA256:{fingerprint_b64}"

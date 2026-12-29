@@ -1,0 +1,25 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:schema:info",
+    "title": "Host info data schema",
+    "version": "0.0.1",
+    "description": "Standard JSON Schema fragment for the data returned by GET /api/v1/info. Read-only — identifies this host instance, not a managed entity.",
+    "get": {
+        "description": "GET /api/v1/info",
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "service": {"type": "string", "description": "Fixed service name, e.g. 'UniTao KVM Host'"},
+            "version": {"type": "string", "description": "REST API version"},
+            "hostname": {"type": "string", "description": "Live OS hostname of the KVM host running this REST agent"},
+            "hostApiUrl": {"type": ["string", "null"], "description": "This host's own base URL from config.json, used by VMs to report inventory back; null if not configured"},
+            "keyFingerprint": {"type": ["string", "null"], "description": "Live SHA256 fingerprint of the host RSA key pair (format: 'SHA256:<base64>', same as ssh-keygen -lf); null if the key pair has not been generated/loaded"},
+            "identity": {
+                "type": "object",
+                "additionalProperties": true,
+                "description": "Operator-declared identity metadata, read from <infoDataDir>/info.json. Its validated field set lives in <infoDataDir>/schema_info.json (seeded with hostId/displayName/description/location/environment/owner/tags) and is extended by adding fields to both files — no code change needed."
+            }
+        },
+        "required": ["service", "version", "hostname", "identity"]
+    }
+}

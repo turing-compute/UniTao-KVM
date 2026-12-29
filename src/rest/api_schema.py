@@ -80,6 +80,12 @@ _API_SCHEMA = {
                 "GET /api/v1/utils/mac",
             ],
         },
+        "info": {
+            "description": "Identity of this UniTao-KVM host instance",
+            "endpoints": [
+                "GET /api/v1/info",
+            ],
+        },
         "schema": {
             "endpoints": [
                 "GET /api/v1/schema",

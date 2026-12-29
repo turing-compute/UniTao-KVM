@@ -7,6 +7,7 @@
     "isoDataDir": "/opt/kvm/iso/data",
     "isoFileDir": "/var/kvm/iso",
     "bridgeDataDir": "/opt/kvm/network",
+    "infoDataDir": "/opt/kvm/info",
     "defaultBridge": "br0",
     "defaultRamInGB": 2,
     "consolePortMin": 6080,

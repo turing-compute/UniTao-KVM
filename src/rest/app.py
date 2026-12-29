@@ -17,9 +17,11 @@ from rest.api_utils import utils_bp
 from rest.api_console import console_bp
 from rest.api_device import device_bp
 from rest.api_vm_device import vm_device_bp
+from rest.api_info import info_bp, ensure_info_files
 
 # Config keys that are directory paths and should be resolved to absolute paths.
-_DIR_KEYS = ["vmDataDir", "imageDataDir", "imageFileDir", "isoDataDir", "isoFileDir", "bridgeDataDir", "hostKeyDir"]
+_DIR_KEYS = ["vmDataDir", "imageDataDir", "imageFileDir", "isoDataDir", "isoFileDir", "bridgeDataDir", "hostKeyDir",
+             "infoDataDir"]
 
 
 def load_config(config_path: str = None) -> dict:
@@ -98,6 +100,7 @@ def create_app(config: dict = None) -> Flask:
     app.config["KEY_MANAGER"] = key_manager
     recover_stale_images(app)
     recover_stale_kvm_iso(app)
+    ensure_info_files(config)
     _recover_vms_after_reboot(app, logger)
     app.config["CONFIG"] = config
     app.config["JSONIFY_PRETTYPRINT_REGULAR"] = True
@@ -121,6 +124,7 @@ def create_app(config: dict = None) -> Flask:
     app.register_blueprint(utils_bp, url_prefix="/api/v1/utils")
     app.register_blueprint(console_bp, url_prefix="/api/v1")
     app.register_blueprint(device_bp, url_prefix="/api/v1/devices")
+    app.register_blueprint(info_bp, url_prefix="/api/v1/info")
 
     register_error_handlers(app)
 

@@ -1,0 +1,11 @@
+{
+    "resource": "info",
+    "basePath": "/api/v1/info",
+    "version": "0.0.1",
+    "endpoints": {
+        "GET    /api/v1/info": {
+            "version": "0.0.1",
+            "description": "Identity of this UniTao-KVM host instance: live facts (service name/version, OS hostname, configured hostApiUrl, host RSA key fingerprint) plus identity, the operator-declared metadata read from <infoDataDir>/info.json (validated against <infoDataDir>/schema_info.json, both seeded on first run and editable in place to add fields)"
+        }
+    }
+}

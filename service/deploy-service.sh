@@ -101,7 +101,22 @@ sudo python3 "$SCRIPT_DIR/merge_config.py" \
     --set "hostKeyDir=$KEY_DIR" \
     --set "hostApiUrl=$HOST_API_URL"
 
-# 5. Symlink into systemd.
+# 5. infoDataDir — host identity directory (schema_info.json/info.json). The
+#    config key itself is guaranteed by step 4 above (merge_config.py asks for
+#    it interactively if an existing config predates it); this step covers the
+#    directory not existing yet on disk (fresh install, or it was removed) by
+#    creating and seeding it right now, visibly, instead of leaving it to the
+#    service's own lazy bootstrap on first start. Idempotent.
+INFO_DIR=$(sudo python3 -c "import json; print(json.load(open('$CONFIG_FILE'))['infoDataDir'])")
+if [ -d "$INFO_DIR" ]; then
+    echo "infoDataDir already exists: $INFO_DIR"
+else
+    echo "infoDataDir missing — creating and seeding identity files at $INFO_DIR"
+    sudo mkdir -p "$INFO_DIR"
+    sudo "$REPO_ROOT/src/runpy.sh" "$REPO_ROOT/src/rest/api_info.py" --config "$CONFIG_FILE"
+fi
+
+# 6. Symlink into systemd.
 echo "Linking into systemd..."
 sudo ln -sf "$DEPLOYED_SERVICE" "$SYSTEMD_TARGET"
 sudo systemctl daemon-reload
