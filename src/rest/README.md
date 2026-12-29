@@ -477,7 +477,7 @@ PATCH /api/v1/vms/my-vm
 | GET | `/api/v1/schema` | 聚合返回每个资源 `src/data/schema/<resource>/rest.json` 的内容：endpoint 详细说明 + 每条 endpoint 各自的 `version`（资源整体也有一个 `version`） |
 | GET | `/api/v1/schema/data` | 聚合返回每个资源 `src/data/schema/<resource>/data.schema.json` 的内容：标准 JSON Schema（draft 2020-12），顶层带 `version`，改动数据格式时随之递增 |
 
-每个资源目录下的 `rest.json`/`data.schema.json` 是该资源 endpoint 文档和数据格式的唯一数据源；修改某个 endpoint 的行为或某个 entity 的数据结构时，把对应的 `version` 加一，方便跨版本比较。
+每个资源目录下的 `rest.json`/`data.schema.json` 是该资源 endpoint 文档和数据格式的唯一数据源；`version` 格式为 `"x.x.x"`（major.minor.patch，目前都从 `0.0.1` 起步）。修改某个 endpoint 的行为或某个 entity 的数据结构时，把对应的 `version` 的 patch 位加一，方便跨版本比较。
 
 ---
 

@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "urn:unitao:schema:images",
     "title": "Image data schema",
-    "version": 1,
+    "version": "0.0.1",
     "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/images.",
     "$defs": {
         "createRequest": {

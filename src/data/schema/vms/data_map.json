@@ -1,6 +1,6 @@
 {
     "resource": "vms",
-    "version": 1,
+    "version": "0.0.1",
     "artifacts": {
         "vmDefScript": "{vmPath}/vm_def_create_{vmName}.sh",
         "vmDefXml": "{vmPath}/vm_def_{vmName}.xml",

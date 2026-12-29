@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "urn:unitao:schema:vms",
     "title": "VM data schema",
-    "version": 1,
+    "version": "0.0.1",
     "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/vms. See 'create', 'patch' and 'get' for the three shapes. PATCH also has a hand-maintained field list in rest.json; this file is the authoritative structural schema.",
     "$defs": {
         "authType": {

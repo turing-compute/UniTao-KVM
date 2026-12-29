@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "urn:unitao:schema:kvm_iso",
     "title": "ISO data schema",
-    "version": 1,
+    "version": "0.0.1",
     "description": "Standard JSON Schema fragments for the data accepted/returned by /api/v1/kvm_iso. Read-only install media; never used as a disk or backing file.",
     "$defs": {
         "downloadRequest": {

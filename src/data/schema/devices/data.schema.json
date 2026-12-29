@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "urn:unitao:schema:devices",
     "title": "Host device data schema",
-    "version": 1,
+    "version": "0.0.1",
     "description": "Standard JSON Schema fragments for the read-only data returned by /api/v1/devices. No create/update — devices are discovered from the host, not managed as entities.",
     "$defs": {
         "partition": {

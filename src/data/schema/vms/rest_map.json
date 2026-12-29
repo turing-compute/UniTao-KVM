@@ -1,6 +1,6 @@
 {
     "resource": "vms",
-    "version": 1,
+    "version": "0.0.1",
     "files": {
         "vm": {
             "path": "{vmDataDir}/{vmName}/data/vm-{vmName}.json",
