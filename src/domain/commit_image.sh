@@ -6,7 +6,7 @@
 #     ./commit_image.sh -d <domain> -v <vm_name> [-k <ssh_key>] [-u <user>]
 #
 # Example:
-#     ./commit_image.sh -d wireguard -v wireguard-prep -k /opt/run/UniTao-ServerConfig/keys/host_private_key.pem
+#     ./commit_image.sh -d wireguard -v wireguard-prep -k /opt/run/UniTao-KVM/keys/host_private_key.pem
 #
 set -euo pipefail
 

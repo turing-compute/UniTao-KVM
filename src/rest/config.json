@@ -11,6 +11,6 @@
     "defaultRamInGB": 2,
     "consolePortMin": 6080,
     "consolePortMax": 6099,
-    "hostKeyDir": "/opt/run/UniTao-ServerConfig/keys",
+    "hostKeyDir": "/opt/run/UniTao-KVM/keys",
     "hostApiUrl": "http://192.168.2.101:5000"
 }

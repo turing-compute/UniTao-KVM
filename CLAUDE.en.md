@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-UniTao-ServerConfig is a data-driven server configuration automation tool. It separates **configuration data** (JSON files defining desired state) from **execution logic** (Python scripts that translate data into system commands). The philosophy is closer to Terraform (desired-state reconciliation) than Ansible (procedural task lists).
+UniTao-KVM is a data-driven server configuration automation tool. It separates **configuration data** (JSON files defining desired state) from **execution logic** (Python scripts that translate data into system commands). The philosophy is closer to Terraform (desired-state reconciliation) than Ansible (procedural task lists).
 
 The primary domain is **KVM virtualization** — creating VMs, disk images, and network bridges on a Linux KVM host.
 

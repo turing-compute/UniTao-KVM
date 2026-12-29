@@ -2,7 +2,7 @@
 
 ## 背景
 
-UniTao-ServerConfig 创建的 VM 之间可能需要组建 VPN 网络。WireGuard 作为示例领域工具，展示 VM 如何通过 Host REST API 完成领域特定的信息发布与获取。
+UniTao-KVM 创建的 VM 之间可能需要组建 VPN 网络。WireGuard 作为示例领域工具，展示 VM 如何通过 Host REST API 完成领域特定的信息发布与获取。
 
 **KVM Host 只是一个数据发布平台**。Host：
 - 接收 VM 上报的数据（通过已有的 inventory API）

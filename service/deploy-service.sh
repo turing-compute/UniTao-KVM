@@ -13,7 +13,7 @@ SYSTEMD_TARGET="/etc/systemd/system/${SERVICE_NAME}.service"
 if [ -z "$1" ]; then
     echo "ERROR: Missing required argument: runtime directory path"
     echo "Usage: $0 <runtime-dir>"
-    echo "Example: $0 /opt/run/UniTao-ServerConfig/"
+    echo "Example: $0 /opt/run/UniTao-KVM/"
     exit 1
 fi
 RUNTIME_DIR="$1"

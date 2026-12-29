@@ -1,4 +1,4 @@
-# UniTao-ServerConfig
+# UniTao-KVM
 
 数据驱动的服务器配置自动化工具。将**配置数据**（JSON 文件定义期望状态）与**执行逻辑**（Python 脚本调和系统状态）分离 — 类似 Terraform 的期望状态调和模式。
 
