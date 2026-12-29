@@ -1,4 +1,5 @@
 import base64
+import hashlib
 import logging
 import os
 import stat
@@ -160,7 +161,6 @@ class KeyManager:
 
         openssh_line = self.get_public_key_openssh()
         key_b64 = openssh_line.split()[1]
-        digest = hashes.Hash(hashes.SHA256(), backend=default_backend())
-        digest.update(base64.b64decode(key_b64))
-        fingerprint_b64 = base64.b64encode(digest.finalize()).decode("ascii").rstrip("=")
+        digest = hashlib.sha256(base64.b64decode(key_b64)).digest()
+        fingerprint_b64 = base64.b64encode(digest).decode("ascii").rstrip("=")
         return f"SHA256:{fingerprint_b64}"
