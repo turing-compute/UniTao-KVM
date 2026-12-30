@@ -1,15 +1,23 @@
 {
     "resource": "schema",
     "basePath": "/api/v1/schema",
-    "version": "0.0.1",
+    "version": "0.1.0",
     "endpoints": {
         "GET    /api/v1/schema": {
-            "version": "0.0.1",
-            "description": "Aggregate all resource rest.json schemas (endpoint docs; vms also has a patch field schema)"
+            "version": "0.1.0",
+            "description": "Lightweight index: resource names mapped to their GET /api/v1/schema/<resource> URL. Was the full aggregate of every resource's rest.json in 0.0.1; fetch one resource at a time instead now that there are enough resources to make the aggregate large."
+        },
+        "GET    /api/v1/schema/<resource>": {
+            "version": "0.1.0",
+            "description": "One resource's rest.json — endpoint docs (vms also has a patch field schema). 404 NOT_FOUND if the resource doesn't exist."
         },
         "GET    /api/v1/schema/data": {
-            "version": "0.0.1",
-            "description": "Aggregate all resource data.schema.json files — standard JSON Schema (draft 2020-12) for each resource's request/response data shapes (keys: create, patch, get, list, ... depending on the resource). Read fresh from disk on every call."
+            "version": "0.1.0",
+            "description": "Lightweight index of resources that have a data.schema.json, mapped to their GET /api/v1/schema/data/<resource> URL. Was the full aggregate of every resource's data.schema.json in 0.0.1."
+        },
+        "GET    /api/v1/schema/data/<resource>": {
+            "version": "0.1.0",
+            "description": "One resource's data.schema.json — standard JSON Schema (draft 2020-12) for its request/response data shapes (keys: create, patch, get, list, ... depending on the resource). Read fresh from disk on every call. 404 NOT_FOUND if the resource doesn't exist or has no data.schema.json."
         }
     }
 }

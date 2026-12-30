@@ -2,7 +2,7 @@
 
 from extlib.flask import Blueprint, jsonify
 
-from rest.schema_loader import load_rest_schemas, load_data_schemas
+from rest.schema_loader import load_rest_schema, load_data_schema, resource_names
 
 schema_bp = Blueprint("schema", __name__)
 
@@ -11,7 +11,7 @@ _API_SCHEMA = {
     "version": "1.0",
     "basePath": "/api/v1",
     "schemaUrl": "/api/v1/schema",
-    "schemaNote": "Each resource's endpoints (with per-endpoint version) live in src/data/schema/<resource>/rest.json, aggregated at GET /api/v1/schema; request/response data shapes live in data.schema.json, aggregated at GET /api/v1/schema/data. This index only lists endpoint paths.",
+    "schemaNote": "Each resource's endpoints (with per-endpoint version) live in src/data/schema/<resource>/rest.json, fetched one resource at a time via GET /api/v1/schema/<resource> (GET /api/v1/schema lists the resource names); request/response data shapes live in data.schema.json, fetched the same way via GET /api/v1/schema/data/<resource> (GET /api/v1/schema/data lists which resources have one). This index only lists endpoint paths.",
     "resources": {
         "vms": {
             "description": "Virtual machine lifecycle management",
@@ -89,7 +89,9 @@ _API_SCHEMA = {
         "schema": {
             "endpoints": [
                 "GET /api/v1/schema",
+                "GET /api/v1/schema/<resource>",
                 "GET /api/v1/schema/data",
+                "GET /api/v1/schema/data/<resource>",
             ],
         },
     },
@@ -126,18 +128,62 @@ def schema_index():
     return jsonify({"success": True, "data": _API_SCHEMA})
 
 
+def _not_found(resource: str, file_name: str):
+    return jsonify({
+        "success": False,
+        "error": {"code": "NOT_FOUND", "message": f"No {file_name} for resource [{resource}]"}
+    }), 404
+
+
 @schema_bp.route("/schema")
-def schema_all():
-    """Return every resource schema (src/data/schema/*/rest.json)."""
-    return jsonify({"success": True, "data": load_rest_schemas()})
+def schema_rest_index():
+    """Lightweight index — resource names only. GET /api/v1/schema/<resource> for one in full."""
+    names = resource_names()
+    return jsonify({
+        "success": True,
+        "data": {
+            "note": "GET /api/v1/schema/<resource> for that resource's rest.json; "
+                    "GET /api/v1/schema/data/<resource> for its data.schema.json (not every resource has one).",
+            "resources": {
+                name: f"/api/v1/schema/{name}" for name in names
+            },
+        }
+    })
 
 
 @schema_bp.route("/schema/data")
-def schema_data_all():
-    """Return every resource's data schema (src/data/schema/*/data.schema.json).
+def schema_data_index():
+    """Lightweight index of resources that have a data.schema.json."""
+    names = [name for name in resource_names() if load_data_schema(name) is not None]
+    return jsonify({
+        "success": True,
+        "data": {
+            "note": "GET /api/v1/schema/data/<resource> for that resource's data.schema.json.",
+            "resources": {
+                name: f"/api/v1/schema/data/{name}" for name in names
+            },
+        }
+    })
 
-    Each value is a standard JSON Schema (draft 2020-12) document: load it, pick
-    the relevant top-level key (e.g. data.vms.get, data.vms.create) and feed that
-    sub-schema to any JSON Schema validator/generator.
+
+@schema_bp.route("/schema/data/<resource>")
+def schema_data_one(resource):
+    """One resource's data.schema.json (src/data/schema/<resource>/data.schema.json).
+
+    A standard JSON Schema (draft 2020-12) document: load it, pick the relevant
+    top-level key (e.g. get, create, patch) and feed that sub-schema to any
+    JSON Schema validator/generator.
     """
-    return jsonify({"success": True, "data": load_data_schemas()})
+    data = load_data_schema(resource)
+    if data is None:
+        return _not_found(resource, "data.schema.json")
+    return jsonify({"success": True, "data": data})
+
+
+@schema_bp.route("/schema/<resource>")
+def schema_one(resource):
+    """One resource's rest.json (src/data/schema/<resource>/rest.json)."""
+    data = load_rest_schema(resource)
+    if data is None:
+        return _not_found(resource, "rest.json")
+    return jsonify({"success": True, "data": data})
