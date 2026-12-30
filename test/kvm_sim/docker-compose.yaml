@@ -1,10 +1,11 @@
 # 模拟的 kvm_host(wireguard_network 场景 W118):一个容器模拟场景中所有的 KVM 主机,
 # 资源条目的 kvm_endpoint 为 http://wg-kvm-sim:5000/<主机名>(真实主机为 http://<主机>:5000)。
 # 用 scenario.py kvm-sim 启动(import 时也会确认它在运行);数据在宿主机 /opt/infra/wg-kvm-sim 下,布局与 kvm_host 的数据目录一致。
-# 借用 unitao-modeling 镜像中的 python3(Foreman 的执行程序也用它),脚本从本目录挂载。
+# 只用标准库,官方 python 镜像即可;脚本从本目录挂载,不借用 unitao-modeling 的镜像(kvm_sim 已经搬进 UniTao-KVM
+# 自己的仓库,不该再依赖另一个仓库的镜像)。
 services:
   kvm-sim:
-    image: ${MODELING_IMAGE:-cr.turing-model.top/unitao-modeling:latest}
+    image: ${KVM_SIM_IMAGE:-python:3.12-slim}
     pull_policy: missing
     container_name: wg-kvm-sim
     restart: "always"
