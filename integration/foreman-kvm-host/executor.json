@@ -1,0 +1,199 @@
+{
+  "name": "kvm-host",
+  "version": "0.0.1",
+  "description": [
+    "按 UniTao-KVM kvm_host 的 REST 接口({host_endpoint}/api/v1)创建 VM、配置 VM 中的 WireGuard(wireguard_network 场景 W118–W122)。",
+    "字段在这里转换:记录与 Model 保持自己的名字与单位(memory_mb、ip_address + prefix_len 等),调用 kvm_host 时换成 ramInGB、ipv4(CIDR)、gateway4、osImage(W120)。VM 名取 vm_id 中 @ 之前的部分(W119)。",
+    "schema vm:VM 的通用属性(规格、主机、网络);schema wireguard:WireGuard 接口(地址、端口、公钥、状态)与全部 peer(R65 续:kvm_host 的 peers 本来就只能整体替换,一次 apply 把接口配置与 peer 列表一起 PATCH,不再有单独的 wireguard_peer schema——peer_configs 是完整 peer 对象的数组,由 Model 侧 Foreman 内置的 MatchExecInput 按字段名从记录匹配出来,不再是几个按下标 zip 的并行数组,plan/feature-foreman/executor-dataflow.md)。",
+    "WireGuard 经 VM 的 inventory 文件 wireguard_network.json 交换,VM 中的 wg_agent 轮询生效:apply 只写配置,实际状态由 sync 读 wireguard_network_status.json(W122)。",
+    "场景中用 UniTao-KVM 仓库 test/kvm_sim 的模拟 kvm_host;换成真实主机只需改资源条目的 kvm_endpoint。"
+  ],
+  "command": [
+    "python3",
+    "kvm_host.py"
+  ],
+  "timeout_seconds": 60,
+  "schemas": {
+    "vm": {
+      "description": [
+        "一台 VM。create 创建(kvm_host 创建后 VM 是停止的),start / stop 启停,update 修改 cpu / 内存 / 网桥(须先 stop;kvm_host 不能修改 ip / 网关),delete 删除 VM 后删除记录(desired_state 须为 absent),sync 读回状态。"
+      ],
+      "actions": {
+        "create": "创建 VM(停止状态);已存在时不做任何事(kvm_host 对已有 id 的 POST 会重新生成定义与磁盘)",
+        "start": "启动 VM",
+        "stop": "停止 VM",
+        "update": "修改 cpu / 内存 / 网桥(PATCH),VM 须已停止;ip / 网关变化时失败",
+        "delete": "删除 VM,再删除记录;desired_state 有映射时须为 absent",
+        "sync": "把 VM 的状态写回记录"
+      },
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "host_endpoint",
+          "kvm_vm_id"
+        ],
+        "properties": {
+          "vm_id": {
+            "type": "string",
+            "description": "VM 的 id;kvm_host 中的 VM 名(id、vmHostName)取 @ 之前的部分"
+          },
+          "host": {
+            "type": "string",
+            "description": "KVM 主机(资源 id);执行程序不用它选择主机(由 host_endpoint 决定),映射它是为了 ExecWrite 把它写进记录"
+          },
+          "host_endpoint": {
+            "type": "string",
+            "description": "VM 所在主机 kvm_host REST 的地址(base URL,不含 /api/v1)"
+          },
+          "cpu": {
+            "type": "integer"
+          },
+          "memory_mb": {
+            "type": "integer",
+            "description": "内存(MB),须是 1024 的整数倍,转换为 kvm_host 的 ramInGB"
+          },
+          "image": {
+            "type": "string",
+            "description": "osImage,须是 WireGuard-ready 镜像(装有 wg_agent)"
+          },
+          "ip_address": {
+            "type": "string"
+          },
+          "prefix_len": {
+            "type": "integer",
+            "description": "与 ip_address 拼成 kvm_host 的 ipv4(CIDR)"
+          },
+          "gateway": {
+            "type": "string",
+            "description": "kvm_host 的 gateway4"
+          },
+          "bridge": {
+            "type": "string"
+          },
+          "desired_state": {
+            "type": "string",
+            "enum": [
+              "present",
+              "absent"
+            ],
+            "description": "删除标记:absent 表示将被删除"
+          },
+          "os_variant": {
+            "type": "string",
+            "description": "osVariant,缺省 ubuntu24.04"
+          },
+          "kvm_vm_id": {
+            "type": "string",
+            "description": "kvm_host 中 VM 的 id/hostname(记录字段 kvm_vm_id;记录 key vm_id 为 {kvm_vm_id}@{host})"
+          }
+        }
+      },
+      "return_schema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "running / stopped / absent(kvm_host 的 virshState 为 running 时 running;停止的受管 VM 没有 domain,virshState 为 notExists,这里为 stopped)"
+          },
+          "applied_cpu": {
+            "type": "integer",
+            "description": "VM 实际的 CPU 数"
+          },
+          "applied_memory_mb": {
+            "type": "integer",
+            "description": "VM 实际的内存(MB,kvm_host 的 ramInGB × 1024)"
+          },
+          "applied_ip_address": {
+            "type": "string",
+            "description": "VM 实际的 IP 地址"
+          }
+        }
+      }
+    },
+    "wireguard": {
+      "description": [
+        "VM 中的 WireGuard 接口(wg_agent)与它全部的 peer。apply 把 assigned_ip / listen_port / switch 以及 peer_configs 列表一起 PATCH 到 VM 的 inventory 文件 wireguard_network.json 的 data.network(VM 须在运行、wg_agent 已上传该文件;R65 续:peers 不再单独管理,这里一次性整体替换,本来就符合 kvm_host 的物理限制,W121);sync 只读回公钥(data.public_keys.primary)与 wireguard_network_status.json 中的状态,不读 peer 状态(R65:不做监控)。wg_agent 轮询生效,apply 返回时还未必生效(W122)。",
+        "peer_configs 是完整 peer 对象的数组(executor-dataflow.md:Model 这边由 Foreman 内置的 MatchExecInput 按这个字段名从 wg_interface 记录的同名字段匹配出来,每个 peer 各自独立匹配、不按下标对应并行数组);没有公钥的 peer 这一项没有 public_key 字段,apply 时跳过(等公钥到达后下一次 apply 自然补上)。"
+      ],
+      "actions": {
+        "apply": "写入接口配置(assigned_ip / listen_port)与全部 peer,并读回公钥与状态",
+        "sync": "读回公钥与状态"
+      },
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "vm_id",
+          "host_endpoint",
+          "kvm_vm_id"
+        ],
+        "properties": {
+          "vm_id": {
+            "type": "string"
+          },
+          "assigned_ip": {
+            "type": "string",
+            "description": "隧道地址(不带前缀时按 /32)"
+          },
+          "listen_port": {
+            "type": "integer"
+          },
+          "host_endpoint": {
+            "type": "string",
+            "description": "VM 所在主机 kvm_host REST 的地址(base URL,不含 /api/v1)"
+          },
+          "kvm_vm_id": {
+            "type": "string",
+            "description": "kvm_host 中 VM 的 id/hostname(记录字段 kvm_vm_id;记录 key vm_id 为 {kvm_vm_id}@{host})"
+          },
+          "peer_configs": {
+            "type": "array",
+            "description": "全部 peer,每个元素是一个完整对象;没有公钥的 peer 没有 public_key 字段,apply 时跳过",
+            "items": {
+              "type": "object",
+              "properties": {
+                "client_id": {
+                  "type": "string",
+                  "description": "peer 的成员 id(site id 或设备名)"
+                },
+                "public_key": {
+                  "type": "string",
+                  "description": "peer 的公钥;没有时跳过这个 peer"
+                },
+                "wg_ip": {
+                  "type": "string",
+                  "description": "peer 的隧道地址(allowed_ips,不带前缀时按 /32)"
+                },
+                "domain": {
+                  "type": "string",
+                  "description": "peer 是 hub 时的域名;没有时没有这个字段"
+                },
+                "port": {
+                  "type": "integer",
+                  "description": "peer 是 hub 时的接入端口;有 domain 与 port 时写 endpoint"
+                }
+              }
+            }
+          }
+        }
+      },
+      "return_schema": {
+        "type": "object",
+        "properties": {
+          "public_key": {
+            "type": "string",
+            "description": "wg_agent 生成的公钥;还没生成时没有"
+          },
+          "state": {
+            "type": "string",
+            "description": "wg_agent 上报的 state:up / down"
+          },
+          "config_applied": {
+            "type": "string",
+            "description": "wg_agent 上报的 config-update:最后一次应用配置的时间"
+          }
+        }
+      }
+    }
+  }
+}
