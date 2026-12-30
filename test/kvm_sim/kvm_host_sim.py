@@ -177,10 +177,17 @@ def fake_key_fingerprint(host):
 
 def get_info(host):
     path = os.path.join(DATA, host, "info.json")
-    identity = read_json(path)
-    if identity is None:
+    if not os.path.isfile(path):
         identity = default_identity(host)
         write_json(path, identity)
+    else:
+        # 文件存在但解析失败(手改 JSON 语法错误):同真实 kvm_host 一样报错,不要把它当成"文件不存在"
+        # 用默认值覆盖掉——那样会悄悄抹掉运维手改的内容。
+        try:
+            with open(path) as f:
+                identity = json.load(f)
+        except (OSError, ValueError) as e:
+            raise ApiError(500, "INTERNAL_ERROR", "%s is not valid JSON: %s" % (path, e))
     return 200, {
         "service": "UniTao KVM Host", "version": "1.0", "hostname": host,
         "hostApiUrl": "http://%s:%d/%s" % (PUBLIC_HOST, PORT, host),
