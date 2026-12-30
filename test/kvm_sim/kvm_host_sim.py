@@ -26,9 +26,29 @@ wireguard_network 场景 W118:执行程序(UniTao-Modeling 部署模板中的 ex
   GET    /api/v1/vms/<name>/inventory/<file>  {name, file, content, timestamp}(timestamp 为文件修改时间)
   POST   /api/v1/vms/<name>/inventory         整文件覆盖,按请求体的 name 存为 <name>.json
   PATCH  /api/v1/vms/<name>/inventory/<file>  深度合并(dict 递归,list 与标量整体替换),文件不存在时 404
+  POST   /api/v1/vms/<name>/eject-iso         清掉 installIso/installIsoPath(VM 须已停止),纯数据操作
+  GET    /api/v1/images                       {images: [{name, managed, file}]}
+  POST   /api/v1/images/<name>                sim 不真的下载/用 qemu-img 建磁盘,写定义 JSON 后立即标 ready;
+                                               响应仍按契约报 downloadState="in-progress"(轮询 GET 才看到 ready)
+  GET    /api/v1/images/<name>, DELETE 同上    {..., id, managed}
+  GET    /api/v1/kvm_iso                      {kvm_iso: [{name, managed, file, isoSource, downloadState}]}
+  POST   /api/v1/kvm_iso/<name>               远程下载,跟 images 一样是假的、立即 ready
+  PUT    /api/v1/kvm_iso/<name>                上传是真的:原样把请求体字节写成 <name>.iso(?sha256= 校验),纯文件 I/O
+  GET    /api/v1/kvm_iso/<name>, DELETE 同上   DELETE 前检查没有 VM 的 installIso 还指着它
+  GET    /api/v1/bridges                      {bridges: [name, ...]};POST {id, ...} 创建,GET/<name>、DELETE/<name>
+                                               sim 没有真实网络,只记录定义 JSON,不发现/叠加宿主机真实网桥状态
+  GET    /api/v1/schema[/<resource>]          读 SCHEMA_DIR 下 <resource>/rest.json;不带 <resource> 时是资源名索引
+  GET    /api/v1/schema/data[/<resource>]     同上,读 data.schema.json;索引只列出真的有这个文件的 resource
+  GET    /api/v1/utils/health                 {status: "ok"}
+  GET    /api/v1/utils/mac                     {macAddress: "0E:xx:xx:xx:xx:xx"}
 
-数据目录(KVM_SIM_DATA,缺省 /data)与 kvm_host 的布局一致:{data}/{主机}/vm/{name}/data/{vm-<name>.json, net-<bridge>.json,
+没有模拟、访问会 404 的:GET /api/v1/devices(主机 USB/整块磁盘发现)、console(noVNC/websockify)、
+usb/block 直通的 CRUD(/vms/<name>/usb、/vms/<name>/block)、POST /vms/<name>/commit —— 这些要么需要真实硬件
+(设备发现、直通校验),要么需要真实 QEMU 进程(console 代理、qcow2 commit),sim 里编造假数据没有意义,不如老实 404。
+
+数据目录(KVM_SIM_DATA,缺省 /data)与 kvm_host 的布局大体一致:{data}/{主机}/vm/{name}/data/{vm-<name>.json, net-<bridge>.json,
 disk-<镜像名去扩展名>.json(格式同 kvm_host 的 _gen_disk_json), request.json, inventory/*.json};被模拟的物理状态(domain、VM 中 wg_agent 的本地文件)在 {name}/sim/ 下。
+images/kvm_iso/bridges 这几个资源则是 {data}/{主机}/{image,iso,bridge}/<name>.json(kvm_iso 另有 <name>.iso 实际文件)。
 
 SCHEMA_DIR(KVM_SIM_SCHEMA_DIR,缺省 /opt/kvm-sim/schema,docker-compose.yaml 里只读挂载 UniTao-KVM 的
 src/data/schema/):校验用的纯数据(PATCH 允许的字段、identity 的字段列表)读这里而不是各自硬编码一份,减少和真实
@@ -52,6 +72,7 @@ import threading
 import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 DATA = os.environ.get("KVM_SIM_DATA", "/data")
 PORT = int(os.environ.get("KVM_SIM_PORT", "5000"))
@@ -341,6 +362,21 @@ def delete_vm(host, name):
     return 200, {"name": name, "deleted": True, "managed": True}
 
 
+def eject_iso(host, name):
+    vm = Vm(host, name)
+    d = vm.must()
+    install_iso = d.get("installIso")
+    if install_iso is None and "installIsoPath" not in d:
+        return 200, {"name": name, "ejected": False, "installIso": None}
+    if d.get("vmState") != "stopped" or vm.virsh_state() == "running":
+        raise ApiError(409, "VM_RUNNING", "VM '%s' must be stopped before ejecting the ISO" % name)
+    d.pop("installIso", None)
+    d.pop("installIsoPath", None)
+    write_json(vm.json_path, d)
+    log("%s: eject iso from vm %s" % (host, name))
+    return 200, {"name": name, "ejected": True, "installIso": install_iso, "warnings": []}
+
+
 def inv_file(vm, filename):
     if "/" in filename or not filename.endswith(".json"):
         raise ApiError(400, "VALIDATION_ERROR", "invalid inventory file '%s'" % filename)
@@ -507,6 +543,222 @@ def agent_loop():
             log("agent loop error: %s: %s" % (type(e).__name__, e))
 
 
+# ---------------------------------------------------------------- utils / schema(无主机状态)
+
+def get_health():
+    return 200, {"status": "ok"}
+
+
+def generate_mac():
+    mac = [random.randrange(256) for _ in range(5)]
+    return 200, {"macAddress": "0E:" + ":".join("%02X" % b for b in mac)}
+
+
+def list_schema_resources():
+    """SCHEMA_DIR 下有 rest.json 的子目录名(同真实 kvm_host 的 schema_loader.resource_names())。"""
+    try:
+        return sorted(e for e in os.listdir(SCHEMA_DIR) if os.path.isfile(os.path.join(SCHEMA_DIR, e, "rest.json")))
+    except OSError:
+        return []
+
+
+def get_schema_index():
+    names = list_schema_resources()
+    return 200, {
+        "note": "GET /api/v1/schema/<resource> for that resource's rest.json; "
+                "GET /api/v1/schema/data/<resource> for its data.schema.json (not every resource has one).",
+        "resources": {n: "/api/v1/schema/%s" % n for n in names},
+    }
+
+
+def get_schema_one(resource):
+    data = load_schema_json(resource, "rest.json", fallback=None)
+    if data is None:
+        raise ApiError(404, "NOT_FOUND", "No rest.json for resource [%s]" % resource)
+    return 200, data
+
+
+def get_schema_data_index():
+    names = [n for n in list_schema_resources() if load_schema_json(n, "data.schema.json", fallback=None) is not None]
+    return 200, {
+        "note": "GET /api/v1/schema/data/<resource> for that resource's data.schema.json.",
+        "resources": {n: "/api/v1/schema/data/%s" % n for n in names},
+    }
+
+
+def get_schema_data_one(resource):
+    data = load_schema_json(resource, "data.schema.json", fallback=None)
+    if data is None:
+        raise ApiError(404, "NOT_FOUND", "No data.schema.json for resource [%s]" % resource)
+    return 200, data
+
+
+# ---------------------------------------------------------------- 镜像(images)
+# sim 不真的下载/用 qemu-img 创建磁盘文件,只记录定义 JSON 并立即标为 ready(真实 API 异步下载,轮询
+# GET 才会看到 ready;这里省掉等待,但 POST 的响应仍按契约报 "in-progress",符合"要轮询"这个约定)。
+
+def image_json_path(host, name):
+    return os.path.join(DATA, host, "image", "%s.json" % name)
+
+
+def list_images(host):
+    parent = os.path.join(DATA, host, "image")
+    names = sorted(n[:-5] for n in os.listdir(parent) if n.endswith(".json")) if os.path.isdir(parent) else []
+    return 200, {"images": [{"name": n, "managed": True, "file": None} for n in names]}
+
+
+def create_image(host, name, body):
+    if not NAME_RE.match(name or ""):
+        raise ApiError(400, "VALIDATION_ERROR", "invalid image name '%s'" % name)
+    path = image_json_path(host, name)
+    exists = os.path.isfile(path)
+    data = dict(body, downloadState="ready")
+    write_json(path, data)
+    log("%s: %s image %s" % (host, "update" if exists else "create", name))
+    return (200 if exists else 202), {"name": name, "imagePath": data.get("imagePath"), "downloadState": "in-progress"}
+
+
+def get_image(host, name):
+    data = read_json(image_json_path(host, name))
+    if data is None:
+        raise ApiError(404, "NOT_FOUND", "Image '%s' not found" % name)
+    return 200, dict(data, id=name, managed=True)
+
+
+def delete_image(host, name):
+    path = image_json_path(host, name)
+    if not os.path.isfile(path):
+        raise ApiError(404, "NOT_FOUND", "Image '%s' not found" % name)
+    os.remove(path)
+    log("%s: delete image %s" % (host, name))
+    return 200, {"name": name, "deleted": True}
+
+
+# ---------------------------------------------------------------- 安装介质(kvm_iso)
+# POST(远程下载)跟 images 一样是假的、立即 ready;PUT(上传)是真的——原样把请求体写成 .iso 文件,
+# 这部分纯粹是文件 I/O,没有理由伪造。
+
+def iso_json_path(host, name):
+    return os.path.join(DATA, host, "iso", "%s.json" % name)
+
+
+def iso_file_path(host, name):
+    return os.path.join(DATA, host, "iso", "%s.iso" % name)
+
+
+def list_kvm_iso(host):
+    parent = os.path.join(DATA, host, "iso")
+    names = sorted(n[:-5] for n in os.listdir(parent) if n.endswith(".json")) if os.path.isdir(parent) else []
+    items = []
+    for n in names:
+        data = read_json(iso_json_path(host, n), {})
+        items.append({"name": n, "managed": True, "file": None,
+                      "isoSource": data.get("isoSource"), "downloadState": data.get("downloadState")})
+    return 200, {"kvm_iso": items}
+
+
+def get_kvm_iso(host, name):
+    data = read_json(iso_json_path(host, name))
+    if data is None:
+        raise ApiError(404, "NOT_FOUND", "ISO '%s' not found" % name)
+    out = dict(data, id=name, managed=True)
+    fpath = iso_file_path(host, name)
+    out["sizeInBytes"] = os.path.getsize(fpath) if os.path.isfile(fpath) else None
+    return 200, out
+
+
+def _check_iso_replaceable(prev, name):
+    if prev is not None and prev.get("downloadState") == "ready":
+        raise ApiError(409, "CONFLICT", "ISO '%s' already exists; DELETE it first to replace it" % name)
+
+
+def download_kvm_iso(host, name, body):
+    if not NAME_RE.match(name or ""):
+        raise ApiError(400, "VALIDATION_ERROR", "invalid ISO name '%s'" % name)
+    link = body.get("downloadLink")
+    if not isinstance(link, str) or not link.startswith(("http://", "https://")):
+        raise ApiError(400, "VALIDATION_ERROR", "'downloadLink' must be an http(s) URL")
+    prev = read_json(iso_json_path(host, name))
+    _check_iso_replaceable(prev, name)
+    write_json(iso_json_path(host, name), {"isoSource": "remote", "downloadLink": link, "downloadState": "ready"})
+    log("%s: download iso %s from %s" % (host, name, link))
+    return (200 if prev is not None else 202), {"name": name, "isoPath": None, "downloadState": "in-progress"}
+
+
+def upload_kvm_iso(host, name, raw, sha256_expected):
+    if not NAME_RE.match(name or ""):
+        raise ApiError(400, "VALIDATION_ERROR", "invalid ISO name '%s'" % name)
+    prev = read_json(iso_json_path(host, name))
+    _check_iso_replaceable(prev, name)
+    digest = hashlib.sha256(raw).hexdigest()
+    if sha256_expected and digest != sha256_expected.lower():
+        raise ApiError(400, "VALIDATION_ERROR", "sha256 mismatch: expect [%s], got [%s]" % (sha256_expected.lower(), digest))
+    path = iso_file_path(host, name)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(raw)
+    write_json(iso_json_path(host, name), {"isoSource": "upload", "downloadState": "ready", "sha256": digest})
+    log("%s: upload iso %s (%d bytes)" % (host, name, len(raw)))
+    return (200 if prev is not None else 201), {"name": name, "downloadState": "ready",
+                                                 "sizeInBytes": len(raw), "sha256": digest}
+
+
+def delete_kvm_iso(host, name):
+    jpath = iso_json_path(host, name)
+    if not os.path.isfile(jpath):
+        raise ApiError(404, "NOT_FOUND", "ISO '%s' not found" % name)
+    users = [v.name for v in list_vms(host) if (v.definition() or {}).get("installIso") == name]
+    if users:
+        raise ApiError(409, "CONFLICT", "ISO '%s' is attached to VM(s) %s; eject it first" % (name, users))
+    os.remove(jpath)
+    fpath = iso_file_path(host, name)
+    if os.path.isfile(fpath):
+        os.remove(fpath)
+    log("%s: delete iso %s" % (host, name))
+    return 200, {"name": name, "deleted": True}
+
+
+# ---------------------------------------------------------------- 网桥(bridges)
+# sim 没有真实网络,不创建/读取真实网桥,只记录定义 JSON(真实 API 还会发现宿主机已有的网桥并叠加实时
+# 接口状态,sim 跳过这部分——没有宿主机网桥可发现)。
+
+def bridge_json_path(host, name):
+    return os.path.join(DATA, host, "bridge", "%s.json" % name)
+
+
+def list_bridges(host):
+    parent = os.path.join(DATA, host, "bridge")
+    names = sorted(n[:-5] for n in os.listdir(parent) if n.endswith(".json")) if os.path.isdir(parent) else []
+    return 200, {"bridges": names}
+
+
+def create_bridge(host, body):
+    name = body.pop("id", None)
+    if not name:
+        raise ApiError(400, "VALIDATION_ERROR", "Missing 'id' field in request body")
+    path = bridge_json_path(host, name)
+    exists = os.path.isfile(path)
+    write_json(path, body)
+    log("%s: %s bridge %s" % (host, "update" if exists else "create", name))
+    return (200 if exists else 201), {"name": name}
+
+
+def get_bridge(host, name):
+    data = read_json(bridge_json_path(host, name))
+    if data is None:
+        raise ApiError(404, "NOT_FOUND", "Bridge '%s' not found" % name)
+    return 200, dict(data, id=name)
+
+
+def delete_bridge(host, name):
+    path = bridge_json_path(host, name)
+    if not os.path.isfile(path):
+        raise ApiError(404, "NOT_FOUND", "Bridge '%s' not found" % name)
+    os.remove(path)
+    log("%s: delete bridge %s" % (host, name))
+    return 200, {"name": name, "deleted": True}
+
+
 # ---------------------------------------------------------------- HTTP
 
 def log(msg):
@@ -538,47 +790,128 @@ class Handler(BaseHTTPRequestHandler):
             raise ApiError(400, "BAD_REQUEST", "Request body must be a JSON object")
         return data
 
+    def raw_body(self):
+        """kvm_iso 上传用:原样读请求体字节,不当 JSON 解析(同真实 PUT /api/v1/kvm_iso/<name>)。"""
+        length = self.headers.get("Content-Length")
+        if length is None:
+            raise ApiError(411, "BAD_REQUEST", "Content-Length header is required")
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip()
+        if ctype != "application/octet-stream":
+            raise ApiError(400, "BAD_REQUEST", "Content-Type must be application/octet-stream")
+        return self.rfile.read(int(length))
+
     def route(self, method):
-        parts = [p for p in self.path.split("?")[0].split("/") if p]
-        # /{host}/api/v1/info
-        if len(parts) == 4 and parts[1:4] == ["api", "v1", "info"] and NAME_RE.match(parts[0]):
+        path_part, _, query = self.path.partition("?")
+        parts = [p for p in path_part.split("/") if p]
+        if not parts:
             if method == "GET":
-                return get_info(parts[0])
-            raise ApiError(405, "METHOD_NOT_ALLOWED", "%s %s" % (method, self.path))
-        # /{host}/api/v1/vms[/...]
-        if len(parts) < 4 or parts[1:4] != ["api", "v1", "vms"] or not NAME_RE.match(parts[0]):
-            if method == "GET" and not parts:
                 hosts = sorted(os.listdir(DATA)) if os.path.isdir(DATA) else []
                 return 200, {"hosts": hosts, "usage": "{base}=/<host>, kvm_host API under {base}/api/v1"}
             raise ApiError(404, "NOT_FOUND", "no route %s %s" % (method, self.path))
-        host, rest = parts[0], parts[4:]
+        if len(parts) < 3 or parts[1:3] != ["api", "v1"] or not NAME_RE.match(parts[0]):
+            raise ApiError(404, "NOT_FOUND", "no route %s %s" % (method, self.path))
+        host, rest = parts[0], parts[3:]
+        if not rest:
+            raise ApiError(404, "NOT_FOUND", "no route %s %s" % (method, self.path))
+        resource, rest = rest[0], rest[1:]
+
         with LOCK:
-            if not rest:
+            # /{host}/api/v1/info
+            if resource == "info" and not rest:
                 if method == "GET":
-                    return 200, {"vms": [{"name": v.name, "virshState": v.virsh_state(), "managed": True} for v in list_vms(host)]}
-                if method == "POST":
-                    return create_vm(host, self.body())
-            elif len(rest) == 1:
-                name = rest[0]
-                if method == "GET":
-                    return get_vm(host, name)
-                if method == "PATCH":
-                    return patch_vm(host, name, self.body())
-                if method == "DELETE":
-                    return delete_vm(host, name)
-            elif len(rest) == 2 and rest[1] in ("start", "stop") and method == "POST":
-                return set_state(host, rest[0], "running" if rest[1] == "start" else "stopped")
-            elif len(rest) == 2 and rest[1] == "inventory":
-                if method == "GET":
-                    return list_inventory(host, rest[0])
-                if method == "POST":
-                    return post_inventory(host, rest[0], self.body())
-            elif len(rest) == 3 and rest[1] == "inventory":
-                if method == "GET":
-                    return get_inventory(host, rest[0], rest[2])
-                if method == "PATCH":
-                    return patch_inventory(host, rest[0], rest[2], self.body())
-        raise ApiError(405, "METHOD_NOT_ALLOWED", "%s %s" % (method, self.path))
+                    return get_info(host)
+                raise ApiError(405, "METHOD_NOT_ALLOWED", "%s %s" % (method, self.path))
+
+            # /{host}/api/v1/schema[/data][/<resource>] — 不看 host,只是沿用同一套 URL 前缀
+            elif resource == "schema" and method == "GET":
+                if not rest:
+                    return get_schema_index()
+                if rest == ["data"]:
+                    return get_schema_data_index()
+                if len(rest) == 2 and rest[0] == "data":
+                    return get_schema_data_one(rest[1])
+                if len(rest) == 1:
+                    return get_schema_one(rest[0])
+
+            # /{host}/api/v1/utils/health|mac — 同样不看 host
+            elif resource == "utils" and len(rest) == 1 and method == "GET":
+                if rest[0] == "health":
+                    return get_health()
+                if rest[0] == "mac":
+                    return generate_mac()
+
+            # /{host}/api/v1/images[/<name>]
+            elif resource == "images":
+                if not rest and method == "GET":
+                    return list_images(host)
+                if len(rest) == 1:
+                    if method == "POST":
+                        return create_image(host, rest[0], self.body())
+                    if method == "GET":
+                        return get_image(host, rest[0])
+                    if method == "DELETE":
+                        return delete_image(host, rest[0])
+
+            # /{host}/api/v1/kvm_iso[/<name>]
+            elif resource == "kvm_iso":
+                if not rest and method == "GET":
+                    return list_kvm_iso(host)
+                if len(rest) == 1:
+                    if method == "GET":
+                        return get_kvm_iso(host, rest[0])
+                    if method == "POST":
+                        return download_kvm_iso(host, rest[0], self.body())
+                    if method == "PUT":
+                        sha256 = parse_qs(query).get("sha256", [None])[0]
+                        return upload_kvm_iso(host, rest[0], self.raw_body(), sha256)
+                    if method == "DELETE":
+                        return delete_kvm_iso(host, rest[0])
+
+            # /{host}/api/v1/bridges[/<name>]
+            elif resource == "bridges":
+                if not rest:
+                    if method == "GET":
+                        return list_bridges(host)
+                    if method == "POST":
+                        return create_bridge(host, self.body())
+                elif len(rest) == 1:
+                    if method == "GET":
+                        return get_bridge(host, rest[0])
+                    if method == "DELETE":
+                        return delete_bridge(host, rest[0])
+
+            # /{host}/api/v1/vms[/...] — usb/block/console/commit 不模拟,落到下面统一 404
+            # (没有真实硬件/QEMU 可对应,见模块说明)
+            elif resource == "vms":
+                if not rest:
+                    if method == "GET":
+                        return 200, {"vms": [{"name": v.name, "virshState": v.virsh_state(), "managed": True} for v in list_vms(host)]}
+                    if method == "POST":
+                        return create_vm(host, self.body())
+                elif len(rest) == 1:
+                    name = rest[0]
+                    if method == "GET":
+                        return get_vm(host, name)
+                    if method == "PATCH":
+                        return patch_vm(host, name, self.body())
+                    if method == "DELETE":
+                        return delete_vm(host, name)
+                elif len(rest) == 2 and rest[1] in ("start", "stop") and method == "POST":
+                    return set_state(host, rest[0], "running" if rest[1] == "start" else "stopped")
+                elif len(rest) == 2 and rest[1] == "eject-iso" and method == "POST":
+                    return eject_iso(host, rest[0])
+                elif len(rest) == 2 and rest[1] == "inventory":
+                    if method == "GET":
+                        return list_inventory(host, rest[0])
+                    if method == "POST":
+                        return post_inventory(host, rest[0], self.body())
+                elif len(rest) == 3 and rest[1] == "inventory":
+                    if method == "GET":
+                        return get_inventory(host, rest[0], rest[2])
+                    if method == "PATCH":
+                        return patch_inventory(host, rest[0], rest[2], self.body())
+
+        raise ApiError(404, "NOT_FOUND", "no route %s %s" % (method, self.path))
 
     def handle_any(self, method):
         try:
@@ -600,6 +933,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         self.handle_any("DELETE")
+
+    def do_PUT(self):
+        self.handle_any("PUT")
 
 
 def main():
