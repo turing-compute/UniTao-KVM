@@ -14,6 +14,8 @@ services:
       KVM_SIM_AGENT_POLL: "${KVM_SIM_AGENT_POLL:-5}"
     volumes:
       - ./kvm_host_sim.py:/opt/kvm-sim/kvm_host_sim.py:ro
+      # 真实 kvm_host 的校验 schema(只读数据),sim 读这里而不是硬编码一份,见 kvm_host_sim.py 的 SCHEMA_DIR。
+      - ../../src/data/schema:/opt/kvm-sim/schema:ro
       - ${KVM_SIM_DATA_DIR:-/opt/infra/wg-kvm-sim}:/data
     entrypoint: ["python3", "-u", "/opt/kvm-sim/kvm_host_sim.py"]
     ports:

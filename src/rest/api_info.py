@@ -7,6 +7,7 @@ documents the fields, info.json holds the values. Both are plain operator-
 editable JSON files — extend by adding fields to both.
 """
 
+import json
 import os
 import socket
 import uuid
@@ -24,26 +25,19 @@ SERVICE_VERSION = "1.0"
 SCHEMA_FILE_NAME = "schema_info.json"
 DATA_FILE_NAME = "info.json"
 
-_DEFAULT_SCHEMA = {
-    "$schema": "https://json-schema.org/draft/2020-12/schema",
-    "$id": "urn:unitao:kvm-host:schema-info",
-    "title": "KVM host identity data",
-    "description": "Validates info.json in infoDataDir. Operator-declared identity "
-                   "metadata for this host — add a field here and to info.json to "
-                   "extend it; no code change needed.",
-    "type": "object",
-    "additionalProperties": True,
-    "properties": {
-        "hostId": {"type": "string", "description": "Stable unique id for this host, generated once at bootstrap"},
-        "displayName": {"type": ["string", "null"], "description": "Human-assigned label, distinct from the OS hostname"},
-        "description": {"type": ["string", "null"]},
-        "location": {"type": ["string", "null"], "description": "Datacenter/rack/site label"},
-        "environment": {"type": ["string", "null"], "description": "e.g. production, staging"},
-        "owner": {"type": ["string", "null"]},
-        "tags": {"type": "array", "items": {"type": "string"}},
-    },
-    "required": ["hostId"],
-}
+# The default content seeded as a fresh host's schema_info.json. Checked into
+# the repo as data (not inlined here) so kvm_sim can read the same field list
+# instead of hand-duplicating it — see test/kvm_sim/kvm_host_sim.py.
+_DEFAULT_SCHEMA_PATH = os.path.normpath(os.path.join(
+    os.path.dirname(__file__), "..", "data", "schema", "info", "schema_info.default.json"))
+
+
+def _load_default_schema() -> dict:
+    with open(_DEFAULT_SCHEMA_PATH, "r") as f:
+        return json.load(f)
+
+
+_DEFAULT_SCHEMA = _load_default_schema()
 
 _PY_TYPES = {
     "string": str,

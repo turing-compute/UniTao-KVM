@@ -1,0 +1,18 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:kvm-host:schema-info",
+    "title": "KVM host identity data",
+    "description": "Validates info.json in infoDataDir. Operator-declared identity metadata for this host — add a field here and to info.json to extend it; no code change needed.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+        "hostId": {"type": "string", "description": "Stable unique id for this host, generated once at bootstrap"},
+        "displayName": {"type": ["string", "null"], "description": "Human-assigned label, distinct from the OS hostname"},
+        "description": {"type": ["string", "null"]},
+        "location": {"type": ["string", "null"], "description": "Datacenter/rack/site label"},
+        "environment": {"type": ["string", "null"], "description": "e.g. production, staging"},
+        "owner": {"type": ["string", "null"]},
+        "tags": {"type": "array", "items": {"type": "string"}}
+    },
+    "required": ["hostId"]
+}

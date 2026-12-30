@@ -9,13 +9,17 @@ wireguard_network 场景 W118:执行程序(UniTao-Modeling 部署模板中的 ex
   GET    /api/v1/info                         主机身份,格式同 UniTao-KVM 的 GET /api/v1/info:
                                                {service, version, hostname, hostApiUrl, keyFingerprint, identity}。
                                                sim 没有真实密钥对/配置文件,hostname 用 <主机名> 本身,keyFingerprint 按
-                                               <主机名> 固定生成;identity(hostId/displayName/description/location/
-                                               environment/owner/tags)持久化在 {data}/{主机}/info.json,首次访问时
-                                               按 <主机名> 生成缺省值,之后可直接编辑该文件扩展字段。
+                                               <主机名> 固定生成;identity 字段列表读 SCHEMA_DIR 下
+                                               info/schema_info.default.json(拿不到时退回内置缺省值),持久化在
+                                               {data}/{主机}/info.json,首次访问时按 <主机名> 生成缺省值,之后可直接编辑
+                                               该文件扩展字段。
   GET    /api/v1/vms                          {vms: [{name, virshState, managed}]}
   POST   /api/v1/vms                          创建(id 已存在时按更新,200;新建 201);创建后 vmState=stopped,不开机
   GET    /api/v1/vms/<name>                   {name, virshState, <data 目录中的 json 文件>..., inventory: {文件: {data, timestamp}}}
-  PATCH  /api/v1/vms/<name>                   只改 cpu / ramInGB / bridge,VM 须已停止
+  PATCH  /api/v1/vms/<name>                   可改字段读 SCHEMA_DIR 下 vms/rest.json 的 patch.allowedFields(拿不到时
+                                               退回 cpu/ramInGB/bridge),VM 须已停止;返回 {name, updated, networkFile,
+                                               removedGeneratedFiles, vmState, warnings}(removedGeneratedFiles/warnings
+                                               固定为空 —— sim 不生成/清理 cloud-init ISO 之类的产物)
   DELETE /api/v1/vms/<name>                   删除 VM 与数据目录
   POST   /api/v1/vms/<name>/start | stop
   GET    /api/v1/vms/<name>/inventory         {name, files}
@@ -25,6 +29,10 @@ wireguard_network 场景 W118:执行程序(UniTao-Modeling 部署模板中的 ex
 
 数据目录(KVM_SIM_DATA,缺省 /data)与 kvm_host 的布局一致:{data}/{主机}/vm/{name}/data/{vm-<name>.json, net-<bridge>.json,
 disk-<镜像名去扩展名>.json(格式同 kvm_host 的 _gen_disk_json), request.json, inventory/*.json};被模拟的物理状态(domain、VM 中 wg_agent 的本地文件)在 {name}/sim/ 下。
+
+SCHEMA_DIR(KVM_SIM_SCHEMA_DIR,缺省 /opt/kvm-sim/schema,docker-compose.yaml 里只读挂载 UniTao-KVM 的
+src/data/schema/):校验用的纯数据(PATCH 允许的字段、identity 的字段列表)读这里而不是各自硬编码一份,减少和真实
+kvm_host 手动同步的缺口;挂载缺失/文件读不到时退回代码里内置的缺省值,sim 独立运行时仍然可用。
 
 wg_agent(shareInventoryData=true 的 VM 运行时):开机 KVM_SIM_BOOT_SECONDS 秒后生成密钥、POST 初始 wireguard_network.json;
 之后每 KVM_SIM_AGENT_POLL 秒(真实为 30)读一次,timestamp 变化时把 data.network 中的字段合并到本地并应用,
@@ -51,6 +59,9 @@ BOOT_SECONDS = float(os.environ.get("KVM_SIM_BOOT_SECONDS", "5"))
 AGENT_POLL = float(os.environ.get("KVM_SIM_AGENT_POLL", "5"))
 # GET /api/v1/info 的 hostApiUrl 字段:容器在 mongo_net 上的可达名字(docker-compose.yaml 的 container_name)
 PUBLIC_HOST = os.environ.get("KVM_SIM_PUBLIC_HOST", "wg-kvm-sim")
+# UniTao-KVM src/data/schema/ 的只读挂载(docker-compose.yaml);没挂载/文件不存在时退回内置的缺省值,
+# sim 仍可独立运行,只是拿不到真实 schema 的最新字段列表。
+SCHEMA_DIR = os.environ.get("KVM_SIM_SCHEMA_DIR", "/opt/kvm-sim/schema")
 LOCK = threading.RLock()
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
@@ -93,11 +104,45 @@ class ApiError(Exception):
         self.status, self.code, self.message = status, code, message
 
 
+def load_schema_json(*parts, fallback):
+    """读 UniTao-KVM 的 src/data/schema/ 下的文件(SCHEMA_DIR 挂载);缺失/解析失败则用 fallback,
+    不因为拿不到真实 schema 而让 sim 起不来。"""
+    try:
+        with open(os.path.join(SCHEMA_DIR, *parts)) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return fallback
+
+
+# vms PATCH 允许改哪些字段,来自 src/data/schema/vms/rest.json 的 patch.allowedFields(真实
+# kvm_host 的 PATCH /api/v1/vms/<name> 也是读这同一份文件),拿不到时退回这三个字段。
+VMS_PATCH_FIELDS = tuple(
+    load_schema_json("vms", "rest.json", fallback={}).get("patch", {}).get("allowedFields", {})
+) or ("cpu", "ramInGB", "bridge")
+
+# identity(info.json)的字段列表,来自 src/data/schema/info/schema_info.default.json(真实
+# kvm_host 用同一份文件生成 schema_info.json),拿不到时退回这份内置缺省值。
+IDENTITY_SCHEMA = load_schema_json("info", "schema_info.default.json", fallback={
+    "properties": {
+        "hostId": {"type": "string"}, "displayName": {"type": ["string", "null"]},
+        "description": {"type": ["string", "null"]}, "location": {"type": ["string", "null"]},
+        "environment": {"type": ["string", "null"]}, "owner": {"type": ["string", "null"]},
+        "tags": {"type": "array"},
+    },
+})
+
+
 # ---------------------------------------------------------------- 主机身份(info)
 
 def default_identity(host):
-    return {"hostId": host, "displayName": None, "description": None,
-            "location": None, "environment": None, "owner": None, "tags": []}
+    """按 IDENTITY_SCHEMA 的字段生成缺省 identity;hostId 用主机名(sim 没有真实的持久化身份,
+    固定按主机名生成,方便测试时可预期;真实 kvm_host 是随机 UUID)。"""
+    identity = {"hostId": host}
+    for field, spec in IDENTITY_SCHEMA.get("properties", {}).items():
+        if field == "hostId":
+            continue
+        identity[field] = [] if spec.get("type") == "array" else None
+    return identity
 
 
 def fake_key_fingerprint(host):
@@ -242,26 +287,34 @@ def get_vm(host, name):
 def patch_vm(host, name, body):
     vm = Vm(host, name)
     d = vm.must()
-    unknown = [k for k in body if k not in ("cpu", "ramInGB", "bridge")]
+    unknown = [k for k in body if k not in VMS_PATCH_FIELDS]
     if unknown:
-        raise ApiError(400, "VALIDATION_ERROR", "fields %s can not be patched (only cpu, ramInGB, bridge)" % unknown)
+        raise ApiError(400, "VALIDATION_ERROR", "fields %s can not be patched (only %s)" % (unknown, ", ".join(VMS_PATCH_FIELDS)))
     if d.get("vmState") != "stopped" or vm.virsh_state() == "running":
         raise ApiError(409, "VM_RUNNING", "VM '%s' must be stopped before patching" % name)
-    if "cpu" in body:
+    net_file_name = next(f for f in os.listdir(vm.data_dir) if f.startswith("net-"))
+    updated = []
+    if "cpu" in body and d.get("smp") != body["cpu"]:
         d["smp"] = body["cpu"]
-    if "ramInGB" in body:
+        updated.append("cpu")
+    if "ramInGB" in body and d.get("ramInGB") != body["ramInGB"]:
         d["ramInGB"] = body["ramInGB"]
+        updated.append("ramInGB")
     if "bridge" in body:
-        for f in os.listdir(vm.data_dir):
-            if f.startswith("net-"):
-                net = read_json(os.path.join(vm.data_dir, f))
-                os.remove(os.path.join(vm.data_dir, f))
-                net["bridgeName"] = body["bridge"]
-                write_json(os.path.join(vm.data_dir, "net-%s.json" % body["bridge"]), net)
-                d["networks"] = ["{vmPath}/data/net-%s.json" % body["bridge"]]
+        net = read_json(os.path.join(vm.data_dir, net_file_name))
+        if net.get("bridgeName") != body["bridge"]:
+            os.remove(os.path.join(vm.data_dir, net_file_name))
+            net["bridgeName"] = body["bridge"]
+            net_file_name = "net-%s.json" % body["bridge"]
+            write_json(os.path.join(vm.data_dir, net_file_name), net)
+            d["networks"] = ["{vmPath}/data/net-%s.json" % body["bridge"]]
+            updated.append("bridge")
     write_json(vm.json_path, d)
     log("%s: patch vm %s %s" % (host, name, body))
-    return 200, {"name": name, "changed": sorted(body)}
+    # 字段名同真实 kvm_host 的 PATCH 响应;sim 没有生成产物(cloud-init ISO 等)要清理,
+    # removedGeneratedFiles/warnings 固定为空。
+    return 200, {"name": name, "updated": sorted(updated), "networkFile": net_file_name,
+                 "removedGeneratedFiles": [], "vmState": d.get("vmState"), "warnings": []}
 
 
 def set_state(host, name, state):
