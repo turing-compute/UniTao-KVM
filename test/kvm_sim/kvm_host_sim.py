@@ -13,6 +13,9 @@ wireguard_network 场景 W118:执行程序(UniTao-Modeling 部署模板中的 ex
                                                info/schema_info.default.json(拿不到时退回内置缺省值),持久化在
                                                {data}/{主机}/info.json,首次访问时按 <主机名> 生成缺省值,之后可直接编辑
                                                该文件扩展字段。
+  GET    /api/v1/info/schema                  同真实 kvm_host:返回 identity 的逐字段 schema(IDENTITY_SCHEMA),
+                                               给外部程序按字段名匹配、转成 Inventory 用;sim 的这份不分主机,
+                                               所有模拟主机共用同一份,不支持真实主机那样按主机各自扩展字段。
   GET    /api/v1/vms                          {vms: [{name, virshState, managed}]}
   POST   /api/v1/vms                          创建(id 已存在时按更新,200;新建 201);创建后 vmState=stopped,不开机
   GET    /api/v1/vms/<name>                   {name, virshState, <data 目录中的 json 文件>..., inventory: {文件: {data, timestamp}}}
@@ -183,6 +186,12 @@ def get_info(host):
         "hostApiUrl": "http://%s:%d/%s" % (PUBLIC_HOST, PORT, host),
         "keyFingerprint": fake_key_fingerprint(host), "identity": identity,
     }
+
+
+def get_info_schema(host):
+    """同真实 kvm_host 的 GET /api/v1/info/schema;sim 的 identity 字段不分主机,所有模拟主机
+    共用同一份 IDENTITY_SCHEMA,不像真实主机那样可以按主机各自扩展。"""
+    return 200, IDENTITY_SCHEMA
 
 
 # ---------------------------------------------------------------- 主机上的 VM
@@ -816,10 +825,13 @@ class Handler(BaseHTTPRequestHandler):
         resource, rest = rest[0], rest[1:]
 
         with LOCK:
-            # /{host}/api/v1/info
-            if resource == "info" and not rest:
-                if method == "GET":
+            # /{host}/api/v1/info[/schema]
+            if resource == "info" and method == "GET":
+                if not rest:
                     return get_info(host)
+                if rest == ["schema"]:
+                    return get_info_schema(host)
+            elif resource == "info" and not rest:
                 raise ApiError(405, "METHOD_NOT_ALLOWED", "%s %s" % (method, self.path))
 
             # /{host}/api/v1/schema[/data][/<resource>] — 不看 host,只是沿用同一套 URL 前缀

@@ -84,6 +84,7 @@ _API_SCHEMA = {
             "description": "Identity of this UniTao-KVM host instance",
             "endpoints": [
                 "GET /api/v1/info",
+                "GET /api/v1/info/schema",
             ],
         },
         "schema": {

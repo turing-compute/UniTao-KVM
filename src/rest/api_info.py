@@ -106,6 +106,18 @@ def validate_identity(data: dict, schema: dict) -> list:
     return warnings
 
 
+@info_bp.route("/schema", methods=["GET"])
+def info_schema():
+    """This host's live schema_info.json — the authoritative, per-host field list for
+    `identity` (operators may have extended it beyond the seeded default). External
+    tools that turn GET /api/v1/info into an Inventory record should read field
+    names/types from here, not guess them from a single sample of GET /api/v1/info.
+    """
+    config = current_app.config["CONFIG"]
+    ensure_info_files(config)
+    return jsonify({"success": True, "data": Util.read_json_file(_schema_path(config))})
+
+
 @info_bp.route("", methods=["GET"])
 @info_bp.route("/", methods=["GET"])
 def info():

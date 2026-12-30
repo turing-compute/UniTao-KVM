@@ -2,8 +2,8 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "urn:unitao:schema:info",
     "title": "Host info data schema",
-    "version": "0.0.1",
-    "description": "Standard JSON Schema fragment for the data returned by GET /api/v1/info. Read-only — identifies this host instance, not a managed entity.",
+    "version": "0.0.2",
+    "description": "Standard JSON Schema fragment for the data returned by GET /api/v1/info and /api/v1/info/schema. Read-only — identifies this host instance, not a managed entity.",
     "get": {
         "description": "GET /api/v1/info",
         "type": "object",
@@ -17,9 +17,23 @@
             "identity": {
                 "type": "object",
                 "additionalProperties": true,
-                "description": "Operator-declared identity metadata, read from <infoDataDir>/info.json. Its validated field set lives in <infoDataDir>/schema_info.json (seeded with hostId/displayName/description/location/environment/owner/tags) and is extended by adding fields to both files — no code change needed."
+                "description": "Operator-declared identity metadata, read from <infoDataDir>/info.json. The properties below are the baseline field set every host is seeded with; a given host's operator may have added more — GET /api/v1/info/schema returns that host's actual, current field list (same shape as this object's \"properties\"), so a tool building an Inventory record from this data should read field names/types from there, not from this static baseline alone.",
+                "properties": {
+                    "hostId": {"type": "string", "description": "Stable unique id for this host, generated once at bootstrap"},
+                    "displayName": {"type": ["string", "null"], "description": "Human-assigned label, distinct from the OS hostname"},
+                    "description": {"type": ["string", "null"]},
+                    "location": {"type": ["string", "null"], "description": "Datacenter/rack/site label"},
+                    "environment": {"type": ["string", "null"], "description": "e.g. production, staging"},
+                    "owner": {"type": ["string", "null"]},
+                    "tags": {"type": "array", "items": {"type": "string"}}
+                },
+                "required": ["hostId"]
             }
         },
         "required": ["service", "version", "hostname", "identity"]
+    },
+    "schema": {
+        "description": "GET /api/v1/info/schema — this host's live <infoDataDir>/schema_info.json. A standard JSON Schema (draft 2020-12) document shaped like the \"identity\" sub-schema above (a \"properties\"/\"required\" object), but reflecting this specific host's current field set, extensions included.",
+        "$ref": "https://json-schema.org/draft/2020-12/schema"
     }
 }

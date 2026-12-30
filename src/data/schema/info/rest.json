@@ -6,6 +6,10 @@
         "GET    /api/v1/info": {
             "version": "0.0.1",
             "description": "Identity of this UniTao-KVM host instance: live facts (service name/version, OS hostname, configured hostApiUrl, host RSA key fingerprint) plus identity, the operator-declared metadata read from <infoDataDir>/info.json (validated against <infoDataDir>/schema_info.json, both seeded on first run and editable in place to add fields)"
+        },
+        "GET    /api/v1/info/schema": {
+            "version": "0.0.1",
+            "description": "This host's live <infoDataDir>/schema_info.json — the authoritative, per-host field list for the 'identity' object in GET /api/v1/info (an operator may have extended it beyond the seeded default). A tool turning GET /api/v1/info into an Inventory record should read field names/types from here, not infer them from one sample of GET /api/v1/info"
         }
     }
 }
