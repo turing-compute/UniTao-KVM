@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""模拟的 kvm_host(UniTao-KVM src/rest)与 VM 中的 wg_agent(src/domain/wireguard/wg_agent.py)。
+"""模拟的 kvm_host(UniTao-KVM src/rest)REST API。只模拟 kvm_host 这一层:VM 内跑的软件(比如
+src/domain/wireguard/wg_agent.py)是第三方维护的进程,它的内部行为 kvm_host(不管真实还是模拟)都看不见也不该假装
+知道——kvm_host 只负责"第三方 agent 生成了 inventory 文件之后,怎么在 REST 接口上存取这个文件"这一件事
+(GET/POST/PATCH .../inventory[/<file>]),不负责生成文件内容。需要 wireguard_network.json 之类的数据时,
+由测试/场景的人手工 POST/PATCH 进去,模拟"agent 已经生成并上报了这份数据"(早期版本里 sim 自己起后台线程伪造
+wg_agent 的开机上传/轮询/握手行为,会在几秒内把手工 POST 进去的测试数据覆盖掉,属于越权模拟、已经删掉)。
 
 wireguard_network 场景 W118:执行程序(UniTao-Modeling 部署模板中的 executors/kvm-host)按 kvm_host 真实的 REST 接口调用它,
 换成真实的 kvm_host 只需改资源条目中的 kvm_endpoint。一个进程模拟多台主机:
@@ -50,17 +55,12 @@ usb/block 直通的 CRUD(/vms/<name>/usb、/vms/<name>/block)、POST /vms/<name>
 (设备发现、直通校验),要么需要真实 QEMU 进程(console 代理、qcow2 commit),sim 里编造假数据没有意义,不如老实 404。
 
 数据目录(KVM_SIM_DATA,缺省 /data)与 kvm_host 的布局大体一致:{data}/{主机}/vm/{name}/data/{vm-<name>.json, net-<bridge>.json,
-disk-<镜像名去扩展名>.json(格式同 kvm_host 的 _gen_disk_json), request.json, inventory/*.json};被模拟的物理状态(domain、VM 中 wg_agent 的本地文件)在 {name}/sim/ 下。
+disk-<镜像名去扩展名>.json(格式同 kvm_host 的 _gen_disk_json), request.json, inventory/*.json};被模拟的物理状态(domain 的运行/停止)在 {name}/sim/ 下。
 images/kvm_iso/bridges 这几个资源则是 {data}/{主机}/{image,iso,bridge}/<name>.json(kvm_iso 另有 <name>.iso 实际文件)。
 
 SCHEMA_DIR(KVM_SIM_SCHEMA_DIR,缺省 /opt/kvm-sim/schema,docker-compose.yaml 里只读挂载 UniTao-KVM 的
 src/data/schema/):校验用的纯数据(PATCH 允许的字段、identity 的字段列表)读这里而不是各自硬编码一份,减少和真实
 kvm_host 手动同步的缺口;挂载缺失/文件读不到时退回代码里内置的缺省值,sim 独立运行时仍然可用。
-
-wg_agent(shareInventoryData=true 的 VM 运行时):开机 KVM_SIM_BOOT_SECONDS 秒后生成密钥、POST 初始 wireguard_network.json;
-之后每 KVM_SIM_AGENT_POLL 秒(真实为 30)读一次,timestamp 变化时把 data.network 中的字段合并到本地并应用,
-再 POST wireguard_network_status.json(key/value 列表:state、wg-quick@wg0、recv_bytes、sent_bytes、last-handshake、config-update)。
-握手:两台 VM 互为 peer(按公钥)、都已应用、至少一方有对方的 endpoint 时视为已握手,last-handshake 按 peer 的 id(没有时 ip、publicKey)汇报。
 """
 
 import base64
@@ -79,8 +79,6 @@ from urllib.parse import parse_qs
 
 DATA = os.environ.get("KVM_SIM_DATA", "/data")
 PORT = int(os.environ.get("KVM_SIM_PORT", "5000"))
-BOOT_SECONDS = float(os.environ.get("KVM_SIM_BOOT_SECONDS", "5"))
-AGENT_POLL = float(os.environ.get("KVM_SIM_AGENT_POLL", "5"))
 # GET /api/v1/info 的 hostApiUrl 字段:容器在 mongo_net 上的可达名字(docker-compose.yaml 的 container_name)
 PUBLIC_HOST = os.environ.get("KVM_SIM_PUBLIC_HOST", "wg-kvm-sim")
 # UniTao-KVM src/data/schema/ 的只读挂载(docker-compose.yaml);没挂载/文件不存在时退回内置的缺省值,
@@ -361,7 +359,7 @@ def set_state(host, name, state):
     write_json(vm.json_path, d)
     dom = vm.domain()
     if state == "running" and dom.get("state") != "running":
-        dom = {"state": "running", "booted_at": time.time(), "share_inventory": bool(d.get("shareInventoryData"))}
+        dom = {"state": "running"}
         log("%s: start vm %s" % (host, name))
     elif state == "stopped" and dom.get("state") == "running":
         dom = {"state": "stopped"}
@@ -440,123 +438,6 @@ def patch_inventory(host, name, filename, body):
     write_json(p, data)
     log("%s: patch vm %s inventory %s: %s" % (host, name, filename, json.dumps(body, ensure_ascii=False)[:300]))
     return 200, {"name": name, "file": filename}
-
-
-# ---------------------------------------------------------------- VM 中的 wg_agent
-
-NET_KEYS = ("assigned_ip", "listen_port", "dns_servers", "peers", "post_up", "post_down", "switch")
-
-
-def fake_key(host, name):
-    return base64.b64encode(hashlib.sha256(("kvm-sim:%s/%s" % (host, name)).encode()).digest()).decode()
-
-
-class Agent:
-    def __init__(self, vm):
-        self.vm = vm
-        self.dir = os.path.join(vm.sim_dir, "agent")
-        self.state = read_json(os.path.join(self.dir, "state.json"), {})
-        self.local = read_json(os.path.join(self.dir, "wireguard_network.json"))
-
-    def save(self):
-        write_json(os.path.join(self.dir, "state.json"), self.state)
-        if self.local is not None:
-            write_json(os.path.join(self.dir, "wireguard_network.json"), self.local)
-
-    @property
-    def network(self):
-        return ((self.local or {}).get("data") or {}).get("network") or {}
-
-    @property
-    def public_key(self):
-        return (((self.local or {}).get("data") or {}).get("public_keys") or {}).get("primary")
-
-    @property
-    def up(self):
-        net = self.network
-        return bool(self.state.get("applied") and net.get("assigned_ip") and net.get("switch", "on") != "off")
-
-    def tick(self, now, dom, peers_index):
-        """开机后:生成密钥并上传(每次开机上传一次);按轮询间隔读 inventory、合并、应用、上报状态"""
-        if self.state.get("boot") != dom.get("booted_at"):
-            if now < dom["booted_at"] + BOOT_SECONDS:
-                return
-            if self.local is None:
-                self.local = {"data": {"public_keys": {"primary": fake_key(self.vm.host, self.vm.name)}, "network": {"peers": []}}}
-            self.state = {"boot": dom["booted_at"], "last_modified": None, "applied": False, "next_poll": 0}
-            body = dict(self.local, name="wireguard_network")
-            write_json(os.path.join(self.vm.inv_dir, "wireguard_network.json"), body)
-            log("%s: vm %s wg_agent uploaded wireguard_network.json (public key %s...)" % (self.vm.host, self.vm.name, self.public_key[:8]))
-        if now < self.state.get("next_poll", 0):
-            return
-        self.state["next_poll"] = now + AGENT_POLL
-        p = os.path.join(self.vm.inv_dir, "wireguard_network.json")
-        if os.path.isfile(p):
-            ts = iso(os.path.getmtime(p))
-            if ts != self.state.get("last_modified"):
-                self.state["last_modified"] = ts
-                inv_net = ((read_json(p, {}).get("data") or {}).get("network")) or {}
-                local_net = self.local["data"].setdefault("network", {})
-                before = json.dumps(local_net, sort_keys=True)
-                for k in NET_KEYS:
-                    if k in inv_net:
-                        local_net[k] = inv_net[k]
-                if json.dumps(local_net, sort_keys=True) != before:
-                    self.state["applied"] = False
-        net = self.network
-        if net.get("switch", "on") == "off":
-            if self.state.get("applied"):
-                self.state["config_ts"] = now
-            self.state["applied"] = False
-        elif net.get("assigned_ip") and not self.state.get("applied"):
-            self.state["applied"] = True
-            self.state["config_ts"] = now
-            log("%s: vm %s wg_agent applied wg.conf: ip=%s port=%s peers=%s" % (
-                self.vm.host, self.vm.name, net.get("assigned_ip"), net.get("listen_port"),
-                [p.get("id") or p.get("description") for p in net.get("peers") or []]))
-        self.report(now, peers_index)
-        self.save()
-
-    def report(self, now, peers_index):
-        status = [{"key": "state", "value": "up" if self.up else "down"},
-                  {"key": "wg-quick@wg0", "value": "active" if self.up else "inactive"}]
-        if self.up:
-            hs = {}
-            for p in self.network.get("peers") or []:
-                if not p.get("publicKey") or p.get("disabled"):
-                    continue
-                other = peers_index.get(p["publicKey"])
-                if other is None or not other.up:
-                    continue
-                back = next((q for q in other.network.get("peers") or [] if q.get("publicKey") == self.public_key and not q.get("disabled")), None)
-                if back is None or not (p.get("endpoint") or back.get("endpoint")):
-                    continue
-                since = max(self.state.get("config_ts", now), other.state.get("config_ts", now))
-                hs[p.get("id") or p.get("ip") or p["publicKey"]] = "%d seconds ago" % max(0, int((now - since) % 120))
-            status += [{"key": "recv_bytes", "value": str(1024 * len(hs))}, {"key": "sent_bytes", "value": str(1024 * len(hs))},
-                       {"key": "last-handshake", "value": hs}]
-        if self.state.get("config_ts"):
-            status.append({"key": "config-update", "value": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.state["config_ts"]))})
-        write_json(os.path.join(self.vm.inv_dir, "wireguard_network_status.json"), {"name": "wireguard_network_status", "status": status})
-
-
-def agent_loop():
-    while True:
-        time.sleep(1)
-        try:
-            with LOCK:
-                now = time.time()
-                agents = []
-                for host in sorted(os.listdir(DATA)) if os.path.isdir(DATA) else []:
-                    for vm in list_vms(host):
-                        dom = vm.domain()
-                        if dom.get("state") == "running" and dom.get("share_inventory"):
-                            agents.append((Agent(vm), dom))
-                index = {a.public_key: a for a, _ in agents if a.public_key}
-                for a, dom in agents:
-                    a.tick(now, dom, index)
-        except Exception as e:  # noqa: BLE001 模拟器不因一台 VM 出错而停止
-            log("agent loop error: %s: %s" % (type(e).__name__, e))
 
 
 # ---------------------------------------------------------------- utils / schema(无主机状态)
@@ -959,8 +840,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     os.makedirs(DATA, exist_ok=True)
-    threading.Thread(target=agent_loop, daemon=True).start()
-    log("kvm_host simulator on :%d, data %s, agent boot %ss, poll %ss" % (PORT, DATA, BOOT_SECONDS, AGENT_POLL))
+    log("kvm_host simulator on :%d, data %s" % (PORT, DATA))
     ThreadingHTTPServer(("", PORT), Handler).serve_forever()
 
 
