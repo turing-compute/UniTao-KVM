@@ -112,6 +112,7 @@ FILES=(
     install.py
     prep_image_for_commit.py
     schema_wireguard_network.json
+    schema_wireguard_network_status.json
 )
 
 echo "=== WireGuard Agent Deploy ==="

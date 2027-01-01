@@ -1,0 +1,39 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:service:schema-network-info",
+    "title": "VM network info report",
+    "description": "Shape of the data report_network.py collects and writes to network-info.json — built by collect_network_info(). Uploaded once at boot, right after the initial report, as the sibling inventory file schema_network-info.json, so a consumer of GET /api/v1/vms/<name>/inventory doesn't need this repo's source to know the field names.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+        "data": {
+            "type": "object",
+            "required": ["interfaces", "defaultRoute", "dns"],
+            "properties": {
+                "interfaces": {
+                    "type": "array",
+                    "description": "Non-loopback interfaces with an IPv4 address, from 'ip -j addr show'",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string", "description": "Interface name (e.g. 'eth0')"},
+                            "ip": {"type": "string", "description": "IPv4 address"},
+                            "prefix": {"type": "integer", "description": "IPv4 prefix length; defaults to 24 when absent in 'ip' output"},
+                            "mac": {"type": "string", "description": "MAC address of the interface"}
+                        }
+                    }
+                },
+                "defaultRoute": {
+                    "type": ["string", "null"],
+                    "description": "Gateway of the default route, from 'ip -j route show default'; null if none"
+                },
+                "dns": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Nameserver addresses parsed from /etc/resolv.conf"
+                }
+            }
+        }
+    },
+    "required": ["data"]
+}

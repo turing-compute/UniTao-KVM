@@ -18,6 +18,10 @@ import time
 
 INVENTORY_TOOL = "/opt/unitao-server-config/inventory_tool.py"
 REPORT_FILE = "/tmp/inventory_network_report.json"
+# Shipped alongside this file by kvm_vm.py's cloud-init injection; static, not generated from data.
+SCHEMA_FILE = "/opt/unitao-server-config/schema_network-info.json"
+SCHEMA_INVENTORY_NAME = "schema_network-info"
+SCHEMA_REPORT_FILE = "/tmp/inventory_network_info_schema_report.json"
 MAX_RETRIES = 30
 RETRY_INTERVAL = 10  # seconds
 
@@ -71,6 +75,34 @@ def collect_network_info() -> dict:
     return info
 
 
+def report_schema_once():
+    """POST the static network-info.json schema as the sibling inventory file
+    schema_network-info.json. Fixed content, doesn't change with the data, so a
+    single best-effort attempt (no retry loop) right after the main report."""
+    if not os.path.isfile(SCHEMA_FILE):
+        print(f"WARNING: {SCHEMA_FILE} not found, skipping schema report", file=sys.stderr)
+        return
+    try:
+        with open(SCHEMA_FILE, "r") as f:
+            schema = json.load(f)
+    except (OSError, ValueError) as e:
+        print(f"WARNING: cannot read {SCHEMA_FILE}: {e}", file=sys.stderr)
+        return
+    schema["name"] = SCHEMA_INVENTORY_NAME
+    with open(SCHEMA_REPORT_FILE, "w") as f:
+        json.dump(schema, f)
+    result = subprocess.run(
+        [sys.executable, INVENTORY_TOOL, "--data", SCHEMA_REPORT_FILE],
+        capture_output=True, text=True,
+    )
+    if result.returncode == 0:
+        print(f"Schema reported to inventory ({SCHEMA_INVENTORY_NAME}.json)")
+    else:
+        print(f"WARNING: failed to report schema: {result.stderr.strip()}", file=sys.stderr)
+    if os.path.isfile(SCHEMA_REPORT_FILE):
+        os.remove(SCHEMA_REPORT_FILE)
+
+
 def main():
     if not os.path.isfile(INVENTORY_TOOL):
         print(f"WARNING: {INVENTORY_TOOL} not found, skipping network report",
@@ -109,6 +141,8 @@ def main():
 
     if os.path.isfile(REPORT_FILE):
         os.remove(REPORT_FILE)
+
+    report_schema_once()
 
 
 if __name__ == "__main__":

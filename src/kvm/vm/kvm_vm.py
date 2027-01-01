@@ -675,15 +675,18 @@ class KvmVm:
             "hostApiUrl": self._host_api_url,
             "vmId": self.VmName,
         })
-        # Read inventory_tool.py and report_network.py for injection.
+        # Read inventory_tool.py, report_network.py and its schema for injection.
         import base64
         src_root = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
         tool_src = os.path.join(src_root, "security", "inventory_tool.py")
         report_src = os.path.join(src_root, "service", "report_network.py")
+        report_schema_src = os.path.join(src_root, "service", "schema_network-info.json")
         with open(tool_src, "rb") as f:
             tool_b64 = base64.b64encode(f.read()).decode()
         with open(report_src, "rb") as f:
             report_b64 = base64.b64encode(f.read()).decode()
+        with open(report_schema_src, "rb") as f:
+            report_schema_b64 = base64.b64encode(f.read()).decode()
         report_network_service_lines = [
             "[Unit]",
             "Description=Report VM network config to host inventory",
@@ -714,6 +717,10 @@ class KvmVm:
             "    permissions: '0755'",
             "    encoding: b64",
             f"    content: {report_b64}",
+            "  - path: /opt/unitao-server-config/schema_network-info.json",
+            "    permissions: '0644'",
+            "    encoding: b64",
+            f"    content: {report_schema_b64}",
             "  - path: /etc/systemd/system/report-network.service",
             "    permissions: '0644'",
             f"    content: {json.dumps('\n'.join(report_network_service_lines) + '\n')}",

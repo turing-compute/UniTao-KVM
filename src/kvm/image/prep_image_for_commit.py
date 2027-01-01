@@ -66,6 +66,8 @@ def clean_inventory(dry_run: bool = False):
     remove_path(inv_tool, dry_run)
     report_script = os.path.join(os.path.dirname(INVENTORY_CONFIG), "report_network.py")
     remove_path(report_script, dry_run)
+    report_schema = os.path.join(os.path.dirname(INVENTORY_CONFIG), "schema_network-info.json")
+    remove_path(report_schema, dry_run)
     # Remove report-network systemd service.
     remove_path("/etc/systemd/system/report-network.service", dry_run)
     if not dry_run:

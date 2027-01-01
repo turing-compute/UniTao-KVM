@@ -1,0 +1,29 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:wireguard:schema-wireguard-network-status",
+    "title": "WireGuard network status report",
+    "description": "Shape of the data wg_agent.py writes to wireguard_network_status.json — built by WgAgent._collect_status(). Uploaded once, alongside the initial config and the config schema, as the sibling inventory file schema_wireguard_network_status.json (see wg_agent.py _upload_schema_once) so a consumer of GET /api/v1/vms/<name>/inventory doesn't need this repo's source to know the field names.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+        "status": {
+            "type": "array",
+            "description": "Ordered list of {key, value} entries; which keys appear depends on interface state (see per-key notes)",
+            "items": {
+                "type": "object",
+                "required": ["key", "value"],
+                "properties": {
+                    "key": {
+                        "type": "string",
+                        "enum": ["state", "recv_bytes", "sent_bytes", "last-handshake", "config-update"],
+                        "description": "Fixed keys above, plus one dynamic key 'wg-quick@<network>' (systemd unit name for this network) always present alongside 'state'"
+                    },
+                    "value": {
+                        "description": "String for most keys; 'last-handshake' value is an object mapping peer label (id > ip > publicKey) to a human-readable time string (e.g. '2 minutes ago')"
+                    }
+                }
+            }
+        }
+    },
+    "required": ["status"]
+}
