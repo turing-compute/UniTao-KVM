@@ -15,11 +15,11 @@
                 "properties": {
                     "key": {
                         "type": "string",
-                        "enum": ["state", "recv_bytes", "sent_bytes", "last-handshake", "config-update"],
-                        "description": "Fixed keys above, plus one dynamic key 'wg-quick@<network>' (systemd unit name for this network) always present alongside 'state'"
+                        "enum": ["state", "recv_bytes", "sent_bytes", "last-handshake", "listening_port", "config-update"],
+                        "description": "Fixed keys above, plus one dynamic key 'wg-quick@<network>' (systemd unit name for this network) always present alongside 'state'. 'listening_port' only appears when state is 'up' and `wg show` reports a port."
                     },
                     "value": {
-                        "description": "String for most keys; 'last-handshake' value is an object mapping peer label (id > ip > publicKey) to a human-readable time string (e.g. '2 minutes ago')"
+                        "description": "String for most keys; 'last-handshake' value is an object mapping peer label (id > ip > publicKey) to a human-readable time string (e.g. '2 minutes ago'); 'listening_port' is the actual runtime UDP port as a string (the kernel-chosen ephemeral port when wireguard_network.json's listen_port is unset/null) — distinct from that static config field, hence the different name"
                     }
                 }
             }

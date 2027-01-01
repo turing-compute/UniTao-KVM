@@ -232,8 +232,9 @@ class WgAgent:
             except FileNotFoundError:
                 pass
 
-        # Per-peer latest handshake times.
-        handshakes = self._latest_handshakes(network_cfg)
+        # Listening port (kernel-chosen when listen_port is unset/null) and
+        # per-peer latest handshake times.
+        listening_port, handshakes = self._parse_show_output(network_cfg)
 
         svc_name = f"wg-quick@{self._network}"
         svc_state = self._wg_service_state()
@@ -244,6 +245,8 @@ class WgAgent:
             {"key": "sent_bytes", "value": str(sent)},
             {"key": "last-handshake", "value": handshakes},
         ]
+        if listening_port is not None:
+            status.append({"key": "listening_port", "value": str(listening_port)})
         if self._last_config_ts is not None:
             status.append({"key": "config-update", "value": self._format_ts(self._last_config_ts)})
         return status
@@ -259,11 +262,16 @@ class WgAgent:
         except FileNotFoundError:
             return "unknown"
 
-    def _latest_handshakes(self, network_cfg: WgNetworkConfig = None) -> dict:
-        """Return per-peer handshake map.
+    def _parse_show_output(self, network_cfg: WgNetworkConfig = None) -> tuple:
+        """Parse `wg show <iface>` output.
 
-        Keys are peer labels: id > ip > public key.
-        Values are human-readable time from `wg show` (e.g. "2 minutes ago").
+        Returns:
+            (listening_port, handshakes) — listening_port is the actual runtime
+            UDP port (int) or None if not parseable; it is the kernel-chosen
+            ephemeral port when wireguard_network.json's listen_port is unset/null,
+            distinct from that static config value. handshakes maps peer labels
+            (id > ip > public key) to a human-readable time string from `wg show`
+            (e.g. "2 minutes ago").
         """
         # Build pubkey → label map from network config peers.
         pubkey_to_label = {}
@@ -276,7 +284,8 @@ class WgAgent:
                 if label:
                     pubkey_to_label[pk] = str(label)
 
-        result = {}
+        listening_port = None
+        handshakes = {}
         try:
             r = subprocess.run(
                 ["wg", "show", self._network],
@@ -286,15 +295,19 @@ class WgAgent:
                 pk = None
                 for line in r.stdout.split("\n"):
                     s = line.strip()
-                    if s.startswith("peer:"):
+                    if s.startswith("listening port:"):
+                        port_str = s.split(":", 1)[1].strip()
+                        if port_str.isdigit():
+                            listening_port = int(port_str)
+                    elif s.startswith("peer:"):
                         pk = s.split(":", 1)[1].strip()
                     elif pk and s.startswith("latest handshake:"):
                         label = pubkey_to_label.get(pk, pk)
                         handshake = s.split(":", 1)[1].strip()
-                        result[label] = handshake
+                        handshakes[label] = handshake
         except FileNotFoundError:
             pass
-        return result
+        return listening_port, handshakes
 
     @staticmethod
     def _format_ts(ts: float) -> str:
