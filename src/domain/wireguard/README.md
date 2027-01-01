@@ -42,6 +42,7 @@ VM Mesh VPN 的 WireGuard 配置管理。所有 peer 对等，Orchestrator 统�
 | `wg_agent_service.py` | **VM** | systemd 服务安装/卸载/状态检查 |
 | `install.py` | image 构建时 | 将 agent 安装到 VM image 中 |
 | `prep_image_for_commit.py` | image 构建时 | commit 前清除 WireGuard 密钥和运行时文件 |
+| `schema_wireguard_network.json` | 任意 | `wireguard_network.json` 的数据 schema，静态文件，随 wg_agent.py 一起部署；`run()` 第 3 步与初始 config 一起上传一次到 inventory（`schema_wireguard_network.json`），不随数据变化，让消费 `GET .../inventory` 的外部工具不用看源码就知道字段名 |
 
 ## 数据流
 

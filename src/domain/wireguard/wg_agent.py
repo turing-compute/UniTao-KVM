@@ -40,7 +40,11 @@ DEFAULT_POLL_INTERVAL = 30
 # Inventory filenames
 INVENTORY_CONFIG_NAME = "wireguard_network"
 INVENTORY_STATUS_NAME = "wireguard_network_status"
+INVENTORY_SCHEMA_NAME = "schema_wireguard_network"
 INVENTORY_INV_FILENAME = "wireguard_network_inv.json"
+
+# Shipped alongside this file by deploy.sh; static, not generated from data.
+SCHEMA_FILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "schema_wireguard_network.json")
 
 
 class WgAgent:
@@ -333,6 +337,23 @@ class WgAgent:
         else:
             print(f"  [WARN] Failed to upload config.", file=sys.stderr)
 
+    def _upload_schema_once(self):
+        """上传 wireguard_network.json 的 schema(schema_wireguard_network.json），与初始 config
+        一起、只在开机这一步发一次。固定内容，不随 data 变化，所以不放进轮询循环,也不跟 config 一起
+        覆盖式重传；消费方(比如 Modeling 侧按字段名转 Inventory 的工具)读 GET .../inventory 时，
+        不用再翻这个仓库的源码才知道 wireguard_network.json 里有哪些字段。"""
+        try:
+            with open(SCHEMA_FILE_PATH, "r") as f:
+                schema = json.load(f)
+        except (OSError, ValueError) as e:
+            print(f"  [WARN] Cannot read {SCHEMA_FILE_PATH}: {e}", file=sys.stderr)
+            return
+        ok = self._inventory_post(schema, name=INVENTORY_SCHEMA_NAME)
+        if ok:
+            print(f"  Schema uploaded ({INVENTORY_SCHEMA_NAME}.json).")
+        else:
+            print(f"  [WARN] Failed to upload schema.", file=sys.stderr)
+
     def _download_inv(self) -> tuple:
         """从 inventory 下载 wireguard_network.json，
         保存为 wireguard_network_inv.json。
@@ -450,6 +471,7 @@ class WgAgent:
                 break
             print(f"  [WARN] Upload failed, retrying in 5s ...", file=sys.stderr)
             time.sleep(5)
+        self._upload_schema_once()
 
         # 4. Poll loop — compare API file modification timestamps
         print(f"\n[4/4] Entering poll loop (interval={poll_interval}s) ...")

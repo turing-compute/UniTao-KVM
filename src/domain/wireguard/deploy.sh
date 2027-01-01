@@ -111,6 +111,7 @@ FILES=(
     wg_agent_service.py
     install.py
     prep_image_for_commit.py
+    schema_wireguard_network.json
 )
 
 echo "=== WireGuard Agent Deploy ==="
@@ -146,14 +147,25 @@ done
 echo "  Files moved to $PKG_DIR/"
 chmod +x "$PKG_DIR"/*.py
 
-echo "  Verifying Python syntax ..."
+echo "  Verifying file syntax ..."
 rm -rf "$PKG_DIR/__pycache__"
 for f in "$@"; do
-    if ! python3 -m py_compile "$PKG_DIR/$f" 2>/dev/null; then
-        echo "  ERROR: $f has syntax errors" >&2
-        python3 -m py_compile "$PKG_DIR/$f" 2>&1
-        exit 1
-    fi
+    case "$f" in
+        *.py)
+            if ! python3 -m py_compile "$PKG_DIR/$f" 2>/dev/null; then
+                echo "  ERROR: $f has syntax errors" >&2
+                python3 -m py_compile "$PKG_DIR/$f" 2>&1
+                exit 1
+            fi
+            ;;
+        *.json)
+            if ! python3 -c "import json; json.load(open('$PKG_DIR/$f'))" 2>/dev/null; then
+                echo "  ERROR: $f is not valid JSON" >&2
+                python3 -c "import json; json.load(open('$PKG_DIR/$f'))"
+                exit 1
+            fi
+            ;;
+    esac
     echo "    $f OK"
 done
 echo "  All files OK."

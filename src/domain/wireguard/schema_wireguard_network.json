@@ -1,0 +1,51 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "urn:unitao:wireguard:schema-wireguard-network",
+    "title": "WireGuard network config data",
+    "description": "Shape of the data wg_agent.py reads/writes in wireguard_network.json (and wireguard_network_inv.json, the copy it downloads from inventory) — validated by domain/wireguard/wg_data.py's WgNetworkConfig. Uploaded once, alongside the initial config, as the sibling inventory file schema_wireguard_network.json (see wg_agent.py _upload_schema_once) so a consumer of GET /api/v1/vms/<name>/inventory doesn't need this repo's source to know the field names.",
+    "type": "object",
+    "additionalProperties": true,
+    "properties": {
+        "data": {
+            "type": "object",
+            "required": ["public_keys", "network"],
+            "properties": {
+                "public_keys": {
+                    "type": "object",
+                    "properties": {
+                        "primary": {"type": "string", "description": "Agent's primary public key (base64); empty string until generated"}
+                    }
+                },
+                "network": {
+                    "type": "object",
+                    "properties": {
+                        "assigned_ip": {"type": "string", "description": "This VM's tunnel address in CIDR notation (e.g. '10.200.0.1/32'); empty string/absent means not yet assigned"},
+                        "listen_port": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "Defaults to 51820 when absent"},
+                        "dns_servers": {"type": "array", "items": {"type": "string"}, "description": "IPv4 addresses"},
+                        "peers": {
+                            "type": "array",
+                            "description": "Not deeply validated by WgNetworkConfig itself (only checked to be a list) — shape is a convention documented here, not strictly enforced",
+                            "items": {
+                                "type": "object",
+                                "additionalProperties": true,
+                                "properties": {
+                                    "publicKey": {"type": "string", "description": "Peer's WireGuard public key (base64)"},
+                                    "ip": {"type": "string", "description": "Peer's tunnel address, CIDR notation"},
+                                    "endpoint": {"type": "string", "description": "Peer's reachable address, 'host:port'; absent when the peer has no public endpoint"},
+                                    "id": {"type": "string", "description": "Peer label, used in status reporting when present"},
+                                    "description": {"type": "string"},
+                                    "disabled": {"type": "boolean"},
+                                    "persistentKeepalive": {"type": "integer"}
+                                }
+                            }
+                        },
+                        "post_up": {"type": ["string", "array"], "items": {"type": "string"}},
+                        "post_down": {"type": ["string", "array"], "items": {"type": "string"}},
+                        "switch": {"type": "string", "enum": ["on", "off"], "description": "Orchestrator on/off control; defaults to 'on'"}
+                    }
+                }
+            }
+        }
+    },
+    "required": ["data"]
+}
