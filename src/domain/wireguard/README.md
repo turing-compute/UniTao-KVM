@@ -134,9 +134,12 @@ Agent 每轮 poll 通过 `POST /api/v1/vms/{name}/inventory` 写入独立文件 
     "vm-web01": "2 minutes ago",
     "10.200.0.2/32": "1 hour ago"
   }},
+  {"key": "listening_port", "value": "51820"},
   {"key": "config-update", "value": "2026-06-30T10:30:00Z"}
 ]}
 ```
+
+`listening_port` 是 `wg show <iface>` 报告的实际运行时 UDP 端口，只在 `state` 为 `up` 时出现；和 `wireguard_network.json` 里静态的 `listen_port`（未设时为 `null`，由内核随机分配临时端口）是两个不同的字段。
 
 | key | 说明 |
 |------|------|

@@ -47,6 +47,8 @@ $Files = @(
     "wg_agent_service.py"
     "install.py"
     "prep_image_for_commit.py"
+    "schema_wireguard_network.json"
+    "schema_wireguard_network_status.json"
 )
 
 Write-Host "=== WireGuard Agent Deploy ==="
@@ -80,21 +82,25 @@ ssh @SshOpts "${SshUser}@${VmIp}" @'
 sudo mkdir -p /opt/unitao/domain/wireguard
 sudo touch /opt/unitao/domain/__init__.py
 sudo touch /opt/unitao/domain/wireguard/__init__.py
-for f in wg_data.py wg_agent.py wg_config_builder.py wg_key_manager.py wg_agent_service.py install.py prep_image_for_commit.py; do
+for f in wg_data.py wg_agent.py wg_config_builder.py wg_key_manager.py wg_agent_service.py install.py prep_image_for_commit.py schema_wireguard_network.json schema_wireguard_network_status.json; do
     [ -f "/tmp/$f" ] && sudo mv "/tmp/$f" "/opt/unitao/domain/wireguard/$f"
 done
 sudo chmod +x /opt/unitao/domain/wireguard/*.py
 echo "Files moved to /opt/unitao/domain/wireguard/"
 '@
 
-# Verify syntax
-Write-Host "  Verifying Python syntax ..."
+# Verify syntax (Python files compiled, JSON files parsed)
+Write-Host "  Verifying file syntax ..."
 $allOk = $true
 foreach ($f in $Files) {
     $remotePath = "/opt/unitao/domain/wireguard/$f"
+    if ($f -like "*.json") {
+        $chkCmd = "import json; json.load(open('$remotePath')); print('OK')"
+    } else {
+        $chkCmd = "import py_compile; py_compile.compile('$remotePath', doraise=True); print('OK')"
+    }
     # Encode the check command as base64 to avoid shell quoting issues
-    $pyCmd = "import py_compile; py_compile.compile('$remotePath', doraise=True); print('OK')"
-    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pyCmd))
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($chkCmd))
     $out = ssh @SshOpts "${SshUser}@${VmIp}" "echo $b64 | base64 -d | sudo python3" 2>&1
     if ($out -match "OK") {
         Write-Host "    $f OK"
